@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.9.0 - 2026-12-03
+
+### Added
+
+- `zlib_sync(data, fast_store=true)` lets throughput-sensitive callers skip the match search on likely incompressible input. The option defaults to `false`.
+
+### Changed
+
+- Choose between compressed and stored DEFLATE blocks using their estimated encoded sizes. Compression levels 4–9 explore more match candidates.
+
+### Fixed
+
+- Recover compression for high-entropy input with distant repeats, including repeated binary records after a noisy prefix.
+- Keep preset dictionary bytes out of stored DEFLATE payloads.
+- Emit exactly one final stored block when the input ends on a 65,535-byte block boundary.
+
+### Toolchain
+
+- Adopt the current MoonBit derive syntax and explicit-width integer names in the generated package interface.
+
 ## v0.8.7 - 2026-09-08
 
 ### Chores
@@ -21,7 +41,6 @@ All notable changes to this project will be documented in this file.
 ### Tooling
 
 - Add interleaved before/after benchmark capture with source-state validation and standardized result artifacts.
-
 
 ## v0.8.5 - 2026-06-20
 
