@@ -69,7 +69,7 @@ pub fn zip_sync(Array[(String, FixedArray[Byte])], opts? : ZipEntryOptions) -> F
 
 pub fn zip_sync_checked(Array[(String, FixedArray[Byte])], opts? : ZipEntryOptions) -> FixedArray[Byte] raise FzipError
 
-pub fn zlib_sync(FixedArray[Byte], opts? : ZlibOptions) -> FixedArray[Byte]
+pub fn zlib_sync(FixedArray[Byte], opts? : ZlibOptions, fast_store? : Bool) -> FixedArray[Byte]
 
 // Errors
 pub(all) suberror FzipError {

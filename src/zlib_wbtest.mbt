@@ -97,6 +97,35 @@ test "checksum fusion - zlib with dictionary and verify_checksum" {
 }
 
 ///|
+test "zlib stored blocks exclude the preset dictionary from the payload" {
+  let dictionary = Some(FixedArray::make(1, b'A'))
+  let mut seed = 12345
+  let data = FixedArray::makei(4096, _ => {
+    seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+    (seed >> 16).to_byte()
+  })
+  let encoded = zlib_sync(data, opts={ ..ZlibOptions::default(), dictionary, })
+  assert_eq((encoded[6].to_int() >> 1) & 3, 0)
+  let decoded = unzlib_sync(encoded, opts={
+    ..UnzlibOptions::default(),
+    dictionary,
+  })
+  assert_eq(decoded, data)
+}
+
+///|
+test "zlib stored blocks end at exact multiples of the block limit" {
+  for size in [0, 65535, 2 * 65535] {
+    let data = FixedArray::make(size, b'A')
+    let encoded = zlib_sync(data, opts={ ..ZlibOptions::default(), level: 0, })
+    let blocks = (size / 65535).max(1)
+    // Two wrapper bytes, five bytes per stored block, and four Adler bytes.
+    assert_eq(encoded.length(), 2 + blocks * 5 + size + 4)
+    assert_eq(unzlib_sync(encoded), data)
+  }
+}
+
+///|
 test "checksum fusion - zlib incompressible data with verify_checksum" {
   // Random data triggers stored-block path; Adler-32 must still be correct
   let size = 2000

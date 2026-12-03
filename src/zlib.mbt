@@ -109,9 +109,13 @@ fn zls(
 /// checksum footer. If `ZlibOptions.dictionary` is set, the dictionary checksum
 /// is written into the header and callers must provide the same dictionary when
 /// decompressing.
+/// Set `fast_store=true` to let sampling skip the match search on likely
+/// incompressible inputs. This still encodes every input byte losslessly, but
+/// can produce larger streams for data with mixed or distant repeats.
 pub fn zlib_sync(
   data : FixedArray[Byte],
   opts~ : ZlibOptions = ZlibOptions::default(),
+  fast_store~ : Bool = false,
 ) -> FixedArray[Byte] {
   let a = AdlerState::new()
   let pre = match opts.dictionary {
@@ -124,6 +128,7 @@ pub fn zlib_sync(
     pre,
     4,
     None,
+    fast_store~,
     adler_state=Some(a),
   )
   zlh(d, opts)

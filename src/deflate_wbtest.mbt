@@ -844,8 +844,8 @@ test "is_compressible - small data always compressible" {
 
 ///|
 test "is_compressible - random data roundtrip correctness" {
-  // Even when detected as incompressible, deflate_sync must still produce
-  // valid output (stored blocks) that decompresses correctly
+  // The sampling hint may reduce the search depth, but the block writer must
+  // emit valid data regardless of whether compressing the block saves space.
   let data = FixedArray::make(1024, b'\x00')
   let mut s = 42
   for i in 0..<1024 {
@@ -897,6 +897,51 @@ test "is_compressible - 4K random data roundtrip correctness" {
   for i in 0..<4096 {
     assert_eq(decompressed[i], data[i])
   }
+}
+
+///|
+test "deflate compresses repeated data with a broad byte distribution" {
+  // A narrow byte histogram can indicate redundancy, but a broad histogram
+  // does not rule out a match elsewhere in the DEFLATE history window.
+  let row = FixedArray::makei(257, i => i.to_byte())
+  let data = FixedArray::makei(row.length() * 96, i => row[i % row.length()])
+  let encoded = deflate_sync(data)
+  assert_true(
+    encoded.length() < data.length() / 8,
+    msg="compressed \{data.length()} repeated bytes to \{encoded.length()} bytes",
+  )
+  assert_eq(inflate_sync(encoded), data)
+}
+
+///|
+test "zlib compresses repeated high-entropy records after a noisy prefix" {
+  // The repeated record cannot be recognized by comparing nearby bytes.
+  let mut state = 0x6D2B79F5U
+  let prefix = FixedArray::makei(24013, _ => {
+    state = state ^ (state << 13)
+    state = state ^ (state >> 17)
+    state = state ^ (state << 5)
+    state.to_byte()
+  })
+  let record_size = 1009
+  let data = FixedArray::makei(prefix.length() + record_size * 80, i => {
+    if i < prefix.length() {
+      prefix[i]
+    } else {
+      prefix[(i - prefix.length()) % record_size]
+    }
+  })
+  let encoded = zlib_sync(data)
+  assert_true(
+    encoded.length() < prefix.length() + 4096,
+    msg="compressed \{data.length()} mixed bytes to \{encoded.length()} bytes",
+  )
+  assert_eq(unzlib_sync(encoded), data)
+  let fast = zlib_sync(data, fast_store=true)
+  let stored = zlib_sync(data, opts={ ..ZlibOptions::default(), level: 0, })
+  // The advertised compression level in the wrapper header can differ.
+  assert_eq(fast[2:], stored[2:])
+  assert_eq(unzlib_sync(fast), data)
 }
 
 ///|
@@ -1145,8 +1190,7 @@ test "checksum fusion - multi-block fused CRC" {
 
 ///|
 test "checksum fusion - incompressible data fused CRC" {
-  // Random data triggers is_compressible() → false → stored blocks,
-  // exercising the level-0 fallback checksum path in dflt()
+  // Verify that checksum fusion also covers blocks whose literals are stored.
   let size = 2000
   let data = FixedArray::make(size, b'\x00')
   let mut seed = 42
