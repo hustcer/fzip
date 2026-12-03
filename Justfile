@@ -49,7 +49,7 @@ bench-json output='':
     let args = if ($out | is-not-empty) { [--save $out] } else { [] }
     ^moon bench -p benchmarks o+e>| nu --stdin bench/parse-bench.nu ...$args
 
-# Bench RPT: Run JavaScript performance benchmarks and generate a report
+# Bench RPT: Run native performance benchmarks and generate a report
 bench-rpt:
     nu bench/run-report.nu
 

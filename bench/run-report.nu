@@ -67,9 +67,8 @@ def prepare-workspace [work_dir: path]: nothing -> path {
   $workspace
 }
 
-def main [--wasm-gc] {
-  # Some workloads crash in moonrun after emitting results on MoonBit 1.0 RC1.
-  let target = if $wasm_gc { 'wasm-gc' } else { 'js' }
+def main [] {
+  let target = 'native'
   let work_dir = mktemp --directory
   let destination = 'src/benchmarks'
   let bench_json = $work_dir | path join 'bench.json'

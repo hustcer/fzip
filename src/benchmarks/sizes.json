@@ -101,7 +101,7 @@
   },
   {
     "name": "deflate/compress/random_100k/fzip",
-    "compressed": 102410.0,
+    "compressed": 102425.0,
     "original": 102400.0
   },
   {

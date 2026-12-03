@@ -1,9 +1,9 @@
 # fzip Benchmark Report
 
 - Platform: Darwin arm64
-- MoonBit: moon 0.1.20260713 (75c7e1f 2026-07-13)
-- Target: wasm-gc
-- Date: 2026-07-15
+- MoonBit: moon 0.1.20261126 (ccd306a 2026-11-26)
+- Target: native
+- Date: 2026-12-03
 
 > **Note**:
 >
@@ -12,14 +12,14 @@
 
 ## DEFLATE Compress
 
-| Pattern | Size | fzip     | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner | Max-Min Ratio | fzip Ratio | moonzip Ratio | [zlib](https://github.com/mizchi/zlib.mbt) Ratio | [compress](https://github.com/bikallem/compress) Ratio |
-| ------- | ---- | -------- | --------- | ------------------------------------------ | ------------------------------------------------ | ------ | ------------- | ---------- | ------------- | ------------------------------------------------ | ------------------------------------------------------ |
-| zeros   | 1K   | 1.1 µs   | 102.93 µs | 25.78 µs                                   | 62.9 µs                                          | fzip   | 93.6x         | 1.0%       | 1.0%          | 1.2%                                             | 1.4%                                                   |
-| zeros   | 100K | 69.57 µs | 457.13 µs | 407.99 µs                                  | 121.89 µs                                        | fzip   | 6.6x          | 0.1%       | 0.1%          | 0.4%                                             | 0.1%                                                   |
-| seq     | 1K   | 4.87 µs  | 116.22 µs | 333.51 µs                                  | 55.32 µs                                         | fzip   | 68.5x         | 27.2%      | 27.2%         | 27.4%                                            | 27.7%                                                  |
-| seq     | 100K | 93.21 µs | 466.79 µs | 739.59 µs                                  | 281.55 µs                                        | fzip   | 7.9x          | 0.7%       | 0.7%          | 0.9%                                             | 0.7%                                                   |
-| random  | 1K   | 2.98 µs  | 198.01 µs | 306.88 µs                                  | 93.15 µs                                         | fzip   | 103.0x        | 100.5% ⚠️  | 105.2% ⚠️     | 105.1% ⚠️                                        | 105.5% ⚠️                                              |
-| random  | 100K | 13.37 µs | 45520 µs  | 4100 µs                                    | 3810 µs                                          | fzip   | 3404.6x       | 100.0% ⚠️  | 100.1% ⚠️     | 100.1% ⚠️                                        | 100.2% ⚠️                                              |
+| Pattern | Size | fzip     | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner   | Max-Min Ratio | fzip Ratio | moonzip Ratio | [zlib](https://github.com/mizchi/zlib.mbt) Ratio | [compress](https://github.com/bikallem/compress) Ratio |
+| ------- | ---- | -------- | --------- | ------------------------------------------ | ------------------------------------------------ | -------- | ------------- | ---------- | ------------- | ------------------------------------------------ | ------------------------------------------------------ |
+| zeros   | 1K   | 0.81 µs  | 31.42 µs  | 7.82 µs                                    | 8.32 µs                                          | fzip     | 38.8x         | 1.0%       | 1.0%          | 1.2%                                             | 1.4%                                                   |
+| zeros   | 100K | 57.1 µs  | 300.17 µs | 284.23 µs                                  | 52.13 µs                                         | compress | 5.8x          | 0.1%       | 0.1%          | 0.4%                                             | 0.1%                                                   |
+| seq     | 1K   | 1.53 µs  | 38.45 µs  | 184.04 µs                                  | 13.79 µs                                         | fzip     | 120.3x        | 27.2%      | 27.2%         | 27.4%                                            | 27.7%                                                  |
+| seq     | 100K | 74.15 µs | 306.19 µs | 469.54 µs                                  | 118.38 µs                                        | fzip     | 6.3x          | 0.7%       | 0.7%          | 0.9%                                             | 0.7%                                                   |
+| random  | 1K   | 29.15 µs | 90.85 µs  | 168.37 µs                                  | 27.23 µs                                         | compress | 6.2x          | 100.5% ⚠️  | 105.2% ⚠️     | 105.1% ⚠️                                        | 105.5% ⚠️                                              |
+| random  | 100K | 2480 µs  | 28220 µs  | 2240 µs                                    | 1700 µs                                          | compress | 16.6x         | 100.0% ⚠️  | 100.1% ⚠️     | 100.1% ⚠️                                        | 100.2% ⚠️                                              |
 
 > **⚠️ Note**:
 >
@@ -29,19 +29,19 @@
 
 | Size | fzip     | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner | Max-Min Ratio |
 | ---- | -------- | --------- | ------------------------------------------ | ------------------------------------------------ | ------ | ------------- |
-| 1K   | 1.56 µs  | 4.65 µs   | 22.4 µs                                    | 8.47 µs                                          | fzip   | 14.4x         |
-| 100K | 18.18 µs | 327.35 µs | 212.94 µs                                  | 48 µs                                            | fzip   | 18.0x         |
+| 1K   | 1.05 µs  | 3.69 µs   | 11.82 µs                                   | 1.44 µs                                          | fzip   | 11.3x         |
+| 100K | 12.76 µs | 228.56 µs | 71.77 µs                                   | 17.05 µs                                         | fzip   | 17.9x         |
 
 > **Note**: Decompress benchmarks use self-produced streams: each library decompresses data produced by its own compressor for that format.
 
 ## GZIP
 
-| Operation  | Size | fzip      | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner      | Max-Min Ratio | fzip Ratio | moonzip Ratio | [zlib](https://github.com/mizchi/zlib.mbt) Ratio | [compress](https://github.com/bikallem/compress) Ratio |
-| ---------- | ---- | --------- | --------- | ------------------------------------------ | ------------------------------------------------ | ----------- | ------------- | ---------- | ------------- | ------------------------------------------------ | ------------------------------------------------------ |
-| compress   | 1K   | 5.89 µs   | 123.53 µs | 1.81 µs                                    | 58.2 µs                                          | mizchi/zlib | 68.2x         | 29.0%      | 29.0%         | 102.2% ⚠️                                        | 29.5%                                                  |
-| compress   | 100K | 166.06 µs | 865.54 µs | 174.64 µs                                  | 365.58 µs                                        | fzip        | 5.2x          | 0.7%       | 0.7%          | 100.0% ⚠️                                        | 0.7%                                                   |
-| decompress | 1K   | 2.14 µs   | 8.68 µs   | 3.64 µs                                    | 3.63 µs                                          | fzip        | 4.1x          | -          | -             | -                                                | -                                                      |
-| decompress | 100K | 84.58 µs  | 706.86 µs | 359.81 µs                                  | 128.23 µs                                        | fzip        | 8.4x          | -          | -             | -                                                | -                                                      |
+| Operation  | Size | fzip     | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner      | Max-Min Ratio | fzip Ratio | moonzip Ratio | [zlib](https://github.com/mizchi/zlib.mbt) Ratio | [compress](https://github.com/bikallem/compress) Ratio |
+| ---------- | ---- | -------- | --------- | ------------------------------------------ | ------------------------------------------------ | ----------- | ------------- | ---------- | ------------- | ------------------------------------------------ | ------------------------------------------------------ |
+| compress   | 1K   | 2.1 µs   | 39.75 µs  | 1.2 µs                                     | 14.33 µs                                         | mizchi/zlib | 33.1x         | 29.0%      | 29.0%         | 102.2% ⚠️                                        | 29.5%                                                  |
+| compress   | 100K | 128.6 µs | 568.97 µs | 115.65 µs                                  | 160.76 µs                                        | mizchi/zlib | 4.9x          | 0.7%       | 0.7%          | 100.0% ⚠️                                        | 0.7%                                                   |
+| decompress | 1K   | 1.52 µs  | 6.54 µs   | 1.5 µs                                     | 2.08 µs                                          | mizchi/zlib | 4.4x          | -          | -             | -                                                | -                                                      |
+| decompress | 100K | 65.43 µs | 494.81 µs | 130.78 µs                                  | 61.86 µs                                         | compress    | 8.0x          | -          | -             | -                                                | -                                                      |
 
 > **Note**:
 >
@@ -50,12 +50,12 @@
 
 ## Zlib
 
-| Operation  | Size | fzip      | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner | Max-Min Ratio | fzip Ratio | moonzip Ratio | [zlib](https://github.com/mizchi/zlib.mbt) Ratio | [compress](https://github.com/bikallem/compress) Ratio |
-| ---------- | ---- | --------- | --------- | ------------------------------------------ | ------------------------------------------------ | ------ | ------------- | ---------- | ------------- | ------------------------------------------------ | ------------------------------------------------------ |
-| compress   | 1K   | 5.29 µs   | 118.84 µs | 335.47 µs                                  | 74.3 µs                                          | fzip   | 63.4x         | 27.8%      | 27.8%         | 28.0%                                            | 28.3%                                                  |
-| compress   | 100K | 135.47 µs | 538.76 µs | 892.94 µs                                  | 348.75 µs                                        | fzip   | 6.6x          | 0.7%       | 0.7%          | 0.9%                                             | 0.7%                                                   |
-| decompress | 1K   | 1.97 µs   | 5.5 µs    | 23.05 µs                                   | 3.22 µs                                          | fzip   | 11.7x         | -          | -             | -                                                | -                                                      |
-| decompress | 100K | 59.58 µs  | 396.69 µs | 283.03 µs                                  | 104.69 µs                                        | fzip   | 6.7x          | -          | -             | -                                                | -                                                      |
+| Operation  | Size | fzip      | moonzip  | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner | Max-Min Ratio | fzip Ratio | moonzip Ratio | [zlib](https://github.com/mizchi/zlib.mbt) Ratio | [compress](https://github.com/bikallem/compress) Ratio |
+| ---------- | ---- | --------- | -------- | ------------------------------------------ | ------------------------------------------------ | ------ | ------------- | ---------- | ------------- | ------------------------------------------------ | ------------------------------------------------------ |
+| compress   | 1K   | 1.93 µs   | 36.96 µs | 184.37 µs                                  | 14.32 µs                                         | fzip   | 95.5x         | 27.8%      | 27.8%         | 28.0%                                            | 28.3%                                                  |
+| compress   | 100K | 110.54 µs | 370.5 µs | 504.96 µs                                  | 155.49 µs                                        | fzip   | 4.6x          | 0.7%       | 0.7%          | 0.9%                                             | 0.7%                                                   |
+| decompress | 1K   | 1.45 µs   | 4.29 µs  | 12.23 µs                                   | 1.95 µs                                          | fzip   | 8.4x          | -          | -             | -                                                | -                                                      |
+| decompress | 100K | 50.09 µs  | 278.1 µs | 113.71 µs                                  | 56.12 µs                                         | fzip   | 5.6x          | -          | -             | -                                                | -                                                      |
 
 > **Note**: Decompress benchmarks use self-produced streams: each library decompresses data produced by its own compressor for that format.
 
@@ -63,23 +63,23 @@
 
 | Operation  | fzip     | moonzip   | Winner | Max-Min Ratio | fzip Ratio | moonzip Ratio |
 | ---------- | -------- | --------- | ------ | ------------- | ---------- | ------------- |
-| compress   | 15.96 µs | 622.34 µs | fzip   | 39.0x         | 73.7%      | 74.8%         |
-| decompress | 2.17 µs  | 41.31 µs  | fzip   | 19.0x         | -          | -             |
+| compress   | 54.25 µs | 280.59 µs | fzip   | 5.2x          | 73.7%      | 74.8%         |
+| decompress | 1.48 µs  | 29.72 µs  | fzip   | 20.1x         | -          | -             |
 
 > **Note**: `mizchi/zlib` and `bikallem/compress` do not provide ZIP APIs, so they are omitted from this table.
 
 ## Checksum
 
-| Algorithm | Size | fzip     | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner | Max-Min Ratio |
-| --------- | ---- | -------- | --------- | ------------------------------------------ | ------------------------------------------------ | ------ | ------------- |
-| CRC32     | 1K   | 0.72 µs  | 3.76 µs   | 0.82 µs                                    | 0.87 µs                                          | fzip   | 5.2x          |
-| CRC32     | 100K | 70.52 µs | 380.83 µs | 79.77 µs                                   | 80.77 µs                                         | fzip   | 5.4x          |
-| ADLER32   | 1K   | 0.42 µs  | 0.66 µs   | 0.73 µs                                    | 0.57 µs                                          | fzip   | 1.7x          |
-| ADLER32   | 100K | 41.06 µs | 64.79 µs  | 73.16 µs                                   | 56.39 µs                                         | fzip   | 1.8x          |
+| Algorithm | Size | fzip     | moonzip   | [zlib](https://github.com/mizchi/zlib.mbt) | [compress](https://github.com/bikallem/compress) | Winner   | Max-Min Ratio |
+| --------- | ---- | -------- | --------- | ------------------------------------------ | ------------------------------------------------ | -------- | ------------- |
+| CRC32     | 1K   | 0.55 µs  | 2.59 µs   | 0.5 µs                                     | 0.45 µs                                          | compress | 5.8x          |
+| CRC32     | 100K | 54.16 µs | 262.02 µs | 49.34 µs                                   | 44.38 µs                                         | compress | 5.9x          |
+| ADLER32   | 1K   | 0.35 µs  | 0.51 µs   | 0.45 µs                                    | 0.38 µs                                          | fzip     | 1.5x          |
+| ADLER32   | 100K | 34.49 µs | 47.45 µs  | 41.6 µs                                    | 38.54 µs                                         | fzip     | 1.4x          |
 
 ## Auto-detect Decompress
 
 | Size | fzip     | moonzip   | Winner | Max-Min Ratio |
 | ---- | -------- | --------- | ------ | ------------- |
-| 1K   | 2.21 µs  | 9.51 µs   | fzip   | 4.3x          |
-| 100K | 87.43 µs | 716.53 µs | fzip   | 8.2x          |
+| 1K   | 1.52 µs  | 6.54 µs   | fzip   | 4.3x          |
+| 100K | 61.91 µs | 492.25 µs | fzip   | 8.0x          |

@@ -16,6 +16,6 @@ source = "src"
 
 import {
   "ivgtr/moonzip@0.2.4",
-  "mizchi/zlib@0.4.8",
+  "mizchi/zlib@0.4.12",
   "bikallem/compress@0.3.4",
 }
