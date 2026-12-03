@@ -11,11 +11,11 @@ This library provides:
 
 ## Benchmark
 
-Platform: macOS (Apple Silicon), MoonBit wasm-gc target. Full results in [bench.md](https://github.com/hustcer/fzip/blob/feature/bench/src/benchmarks/bench.md).
+The benchmark report includes timings and compression ratios, along with the platform, MoonBit version, and backend used for the run. [Full benchmark results](https://github.com/hustcer/fzip/blob/feature/bench/src/benchmarks/bench.md)
 
 ## Features
 
-- Pure MoonBit implementation with no external dependencies (compiled to Wasm-GC)
+- Pure MoonBit implementation with no runtime dependencies
 - Support for DEFLATE, GZIP, Zlib, and ZIP formats
 - Automatic format detection for decompression
 - Streaming APIs for chunk-based DEFLATE/GZIP/Zlib compression and decompression
@@ -29,15 +29,15 @@ Platform: macOS (Apple Silicon), MoonBit wasm-gc target. Full results in [bench.
 moon add hustcer/fzip
 ```
 
-Or add this to your `moon.mod.json`:
+To pin version `0.9.0`, add this dependency to your `moon.mod`.
 
-```json
-{
-  "deps": {
-    "hustcer/fzip": "0.8.8"
-  }
+```moonbit
+import {
+  "hustcer/fzip@0.9.0",
 }
 ```
+
+See the release notes for details about each version. [CHANGELOG.md](CHANGELOG.md)
 
 ## Quick Start
 
@@ -53,12 +53,22 @@ let text = @fzip.str_from_u8(original)
 println(text) // "Hello, MoonBit!"
 ```
 
-Compression levels 1–3 favor speed. Higher levels keep more match candidates,
+### Compression options
+
+Compression levels 1–3 favor speed. Levels 4–9 explore more match candidates,
 which can help on images and binary records with repeated regions. Level 6 is
-the default. Level 0 explicitly stores input bytes without compression. At
-other levels, block selection defaults to using the estimated encoded cost.
-If throughput matters more than size for likely incompressible data,
-`zlib_sync(data, fast_store=true)` can skip the match search based on sampling.
+the default. Level 0 stores input bytes without compression. At other levels,
+the encoder chooses between compressed and stored blocks using their estimated
+encoded sizes. Match search can still find distant repeats in high-entropy data.
+
+For workloads dominated by incompressible data, `zlib_sync` offers an opt-in
+`fast_store` option. It defaults to `false`. Setting it to `true` lets byte sampling
+skip the match search, which can produce larger output when the input contains
+mixed or distant repeats.
+
+```moonbit
+let compressed = @fzip.zlib_sync(data, fast_store=true)
+```
 
 ## Current Status
 
