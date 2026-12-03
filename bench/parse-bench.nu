@@ -8,6 +8,7 @@
 # Convert a time value to microseconds
 def to-microseconds [value: float, unit: string]: nothing -> float {
   match $unit {
+    'ps' => { $value / 1_000_000.0 }
     'ns' => { $value / 1000.0 }
     'µs' => { $value }
     'ms' => { $value * 1000.0 }
@@ -21,14 +22,18 @@ def to-microseconds [value: float, unit: string]: nothing -> float {
 def parse-data-line [name: string, line: string]: nothing -> record {
   let parsed = $line
     | str trim
-    | parse --regex '(?P<mean>[\d.]+)\s*(?P<unit>\S+)\s*±\s*(?P<std>[\d.]+)\s*\S+\s+(?P<min>[\d.]+)\s*\S+\s*…\s*(?P<max>[\d.]+)\s*\S+\s+in\s+(?P<iters>\d+)\s*×\s*(?P<runs>\d+)'
+    | parse --regex (
+      '(?P<mean>[\d.]+)\s*(?P<mean_unit>\S+)\s*±\s*'
+      + '(?P<std>[\d.]+)\s*(?P<std_unit>\S+)\s+'
+      + '(?P<min>[\d.]+)\s*(?P<min_unit>\S+)\s*…\s*'
+      + '(?P<max>[\d.]+)\s*(?P<max_unit>\S+)\s+in\s+(?P<iters>\d+)\s*×\s*(?P<runs>\d+)'
+    )
     | get -o 0
 
   if $parsed == null {
     return { name: $name, error: 'parse failed' }
   }
 
-  let unit = $parsed.unit
   let mean = $parsed.mean | into float
   let std = $parsed.std | into float
   let min = $parsed.min | into float
@@ -36,10 +41,10 @@ def parse-data-line [name: string, line: string]: nothing -> record {
 
   {
     name: $name
-    mean_us: (to-microseconds $mean $unit | math round -p 2)
-    std_us: (to-microseconds $std $unit | math round -p 2)
-    min_us: (to-microseconds $min $unit | math round -p 2)
-    max_us: (to-microseconds $max $unit | math round -p 2)
+    mean_us: (to-microseconds $mean $parsed.mean_unit | math round -p 2)
+    std_us: (to-microseconds $std $parsed.std_unit | math round -p 2)
+    min_us: (to-microseconds $min $parsed.min_unit | math round -p 2)
+    max_us: (to-microseconds $max $parsed.max_unit | math round -p 2)
     unit: 'µs'  # All values are now in microseconds
     iterations: ($parsed.iters | into int)
     runs: ($parsed.runs | into int)
@@ -48,6 +53,7 @@ def parse-data-line [name: string, line: string]: nothing -> record {
 
 def main [
   --save (-s): string  # Save JSON to file path
+  --target: string = 'wasm-gc'  # Backend used by moon bench
 ]: string -> any {
   let raw = $in | ansi strip
   let lines = $raw | lines
@@ -58,7 +64,7 @@ def main [
   let meta = {
     timestamp: (date now | format date '%Y-%m-%dT%H:%M:%S%z')
     moon_version: $moon_version
-    target: 'wasm-gc'
+    target: $target
     os: $'($os_info.operating-system) ($os_info.machine)'
     kernel: $os_info.kernel-version
   }
@@ -81,6 +87,10 @@ def main [
 
       parse-data-line $name $data_line
     }
+
+  if ($results | is-empty) {
+    error make {msg: 'No benchmark results found in moon bench output'}
+  }
 
   let output = {
     metadata: $meta

@@ -7,12 +7,13 @@
 const ZLIB_COL = '[zlib](https://github.com/mizchi/zlib.mbt)'
 const COMPRESS_COL = '[compress](https://github.com/bikallem/compress)'
 
-def main [] {
-    let data = open ($env.FILE_PWD)/bench.json
+def main [data_dir?: path] {
+    let directory = $data_dir | default $env.FILE_PWD
+    let data = open ($directory | path join 'bench.json')
     let meta = $data.metadata
 
     # Load size data if available
-    let sizes_path = ($env.FILE_PWD) | path join 'sizes.json'
+    let sizes_path = $directory | path join 'sizes.json'
     let sizes = if ($sizes_path | path exists) {
         open $sizes_path
     } else {

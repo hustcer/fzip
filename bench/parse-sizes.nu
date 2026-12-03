@@ -21,6 +21,10 @@ def main [
       }
     }
 
+  if ($results | is-empty) {
+    error make {msg: 'No SIZE entries found in moon test output'}
+  }
+
   if $save != null {
     $results | to json -i 2 | save -f $save
     print $'Saved ($results | length) size entries to ($save)'
