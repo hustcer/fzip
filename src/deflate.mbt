@@ -270,7 +270,8 @@ fn compute_mem_level(len : Int32) -> Int32 {
 }
 
 ///|
-/// Fast compressibility detection via sampling
+/// Estimate whether to start with a deeper match search. Byte diversity is
+/// only a hint: it cannot detect repeats at arbitrary history distances.
 fn is_compressible(dat : FixedArray[Byte], start : Int32, len : Int32) -> Bool {
   if len < min_compressibility_check_len {
     return true
@@ -678,10 +679,6 @@ fn dflt(
     if s >= 3 && st.w == 0 && st.i == 0 && st.r == 0 && is_all_same(dat, s) {
       return dflt_rle_block(dat, pre, post, st, crc_state~, adler_state~)
     }
-    // Fast incompressible data detection (方案 1)
-    if !is_compressible(dat, 0, s) {
-      return dflt(dat, 0, plvl, pre, post, st, crc_state~, adler_state~)
-    }
     if s >= 1024 && st.w == 0 && st.i == 0 && st.r == 0 {
       let period = detect_period(dat, s)
       if period != 0 {
@@ -702,6 +699,13 @@ fn dflt(
     let opt = deo[lvl - 1]
     let n = opt >> 13
     let c = opt & 8191
+    // Always search for matches. A noisy prefix or high byte diversity can
+    // coexist with long repeats. Let actual token costs decide stored blocks.
+    let initial_chain = if is_compressible(dat, st.w, s - st.w) {
+      c
+    } else {
+      c.min(4)
+    }
     let msk = (1 << plvl) - 1
     let window_size = if s < 32768 { s } else { 32768 }
     let my_prev_from_pool = st.prev is None
@@ -782,7 +786,8 @@ fn dflt(
     let mut i = if st.i != 0 { st.i } else { 0 }
     let mut li = 0
     let mut wi = if st.w != 0 { st.w } else { 0 }
-    let mut bs = 0
+    // The preset dictionary seeds match history before the first payload byte.
+    let mut bs = i.max(wi)
     // Dynamic search tracking (方案 2)
     let mut successful_matches = 0
     let mut total_searches = 0
@@ -844,21 +849,16 @@ fn dflt(
           let maxn_val = (if n < rem { n } else { rem }) - 1
           let maxd = if 32767 < i { 32767 } else { i }
           let ml = if 258 < rem { 258 } else { rem }
-          let good_match_len = {
-            let g = n / 4
-            if g < 4 {
-              4
-            } else if g > 64 {
-              64
-            } else {
-              g
-            }
+          let good_match_len = if lvl <= 3 {
+            (n / 4).clamp(min=4, max=64)
+          } else {
+            n
           }
           let min_improvement = if rem < 1024 { 2 } else { 4 }
           total_searches += 1
           // Adaptive chain depth based on success rate
           let max_chain = if total_searches < 100 {
-            c
+            initial_chain
           } else {
             let success_100 = successful_matches * 100
             if success_100 < total_searches * 5 {
@@ -929,8 +929,8 @@ fn dflt(
                 if nl > maxn_val {
                   break
                 }
-              } else {
-                // Early exit 3: match quality degrading
+              } else if lvl <= 3 {
+                // At fast levels, end the search when a candidate gets worse.
                 break
               }
             }
@@ -950,7 +950,7 @@ fn dflt(
           df[din] += 1
           wi = i + l
           lc += 1
-          if l > 16 && rem > 500 {
+          if lvl <= 3 && l > 16 && rem > 500 {
             i += l - 1
           }
         } else {
@@ -1014,14 +1014,17 @@ fn dflt(
       }
     }
     let mut i2 = if st.w != 0 { st.w } else { 0 }
-    while i2 < s + lst {
-      let mut e = i2 + 65535
-      if e >= s {
+    for ;; {
+      let len = (s - i2).min(65535)
+      let end = i2 + len
+      if end == s {
         o[w_start + pos / 8] = lst.to_byte()
-        e = s
       }
-      pos = wfblk(o, pos + w_start * 8 + 1, dat, i2, e - i2) - w_start * 8
-      i2 += 65535
+      pos = wfblk(o, pos + w_start * 8 + 1, dat, i2, len) - w_start * 8
+      if end == s {
+        break
+      }
+      i2 = end
     }
     st.i = s
   }
@@ -1036,6 +1039,7 @@ fn dopt(
   pre : Int32,
   post : Int32,
   st : DeflateState?,
+  fast_store~ : Bool = false,
   crc_state~ : CRC32State? = None,
   adler_state~ : AdlerState? = None,
 ) -> (FixedArray[Byte], Int32) {
@@ -1071,7 +1075,13 @@ fn dopt(
       }
     }
   }
-  let level = opt.level
+  let level = if fast_store &&
+    opt.level > 0 &&
+    !is_compressible(dat, st.w, dat.length() - st.w) {
+    0
+  } else {
+    opt.level
+  }
   let mem = if opt.mem != 0 {
     12 + opt.mem
   } else if st.l != 0 {

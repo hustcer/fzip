@@ -53,6 +53,13 @@ let text = @fzip.str_from_u8(original)
 println(text) // "Hello, MoonBit!"
 ```
 
+Compression levels 1–3 favor speed. Higher levels keep more match candidates,
+which can help on images and binary records with repeated regions. Level 6 is
+the default. Level 0 explicitly stores input bytes without compression. At
+other levels, block selection defaults to using the estimated encoded cost.
+If throughput matters more than size for likely incompressible data,
+`zlib_sync(data, fast_store=true)` can skip the match search based on sampling.
+
 ## Current Status
 
 Detailed API documentation can be explored via `moon ide doc` or in the codebase.
