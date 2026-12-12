@@ -63,6 +63,15 @@ fn inflt(
   crc_state~ : CRC32State? = None,
   adler_state~ : AdlerState? = None,
 ) -> (FixedArray[Byte], Int32) raise FzipError {
+  if dat_off < 0 || dat_end < dat_off || dat_end > dat.length() {
+    raise fzip_err(InvalidZipData, msg="invalid inflate input range")
+  }
+  if dat_end > max_int_val() / 8 {
+    raise fzip_err(
+      InvalidZipData,
+      msg="input exceeds bit-addressable inflate limit",
+    )
+  }
   let sl = dat_end - dat_off
   // Check input size against configured limit (before any processing)
   if sl > max_input_size {
@@ -152,6 +161,10 @@ fn inflt(
           break
         }
         let l = dat[s - 4].to_int() | (dat[s - 3].to_int() << 8)
+        let nlen = dat[s - 2].to_int() | (dat[s - 1].to_int() << 8)
+        if (l ^ nlen) != 0xFFFF {
+          raise fzip_err(InvalidZipData, msg="stored block LEN/NLEN mismatch")
+        }
         let t = s + l
         if t > dat_end {
           if no_st != 0 {
@@ -237,7 +250,7 @@ fn inflt(
         }
         let clb = max_val(clt_arr)
         let clbmsk = (1 << clb) - 1
-        let clm = h_map(clt_arr, clb, 1)
+        let clm = h_map_decode(clt_arr, clb, err_code=InvalidLengthLiteral)
         // Decode the combined length+distance code length tree
         let mut i = 0
         while i < tl {
@@ -247,6 +260,12 @@ fn inflt(
             bcnt += 8
           }
           let r = clm[bbuf & clbmsk]
+          if r == 0 {
+            if bpos >= dat_end && bcnt < clb {
+              raise fzip_err(UnexpectedEOF)
+            }
+            raise fzip_err(InvalidLengthLiteral)
+          }
           let rbits = r & 15
           bbuf = bbuf >> rbits
           bcnt -= rbits
@@ -306,8 +325,8 @@ fn inflt(
         ldt.blit_to(dt, len=tl - h_lit, src_offset=h_lit, dst_offset=0)
         lbt = max_val(lt)
         dbt = max_val(dt)
-        lm = Some(h_map(lt, lbt, 1))
-        dm = Some(h_map(dt, dbt, 1))
+        lm = Some(h_map_decode(lt, lbt, err_code=InvalidLengthLiteral))
+        dm = Some(h_map_decode(dt, dbt, err_code=InvalidDistance))
       } else {
         raise fzip_err(InvalidBlockType)
       }
@@ -388,6 +407,9 @@ fn inflt(
         lm = None
         break
       } else {
+        if sym > 285 {
+          raise fzip_err(InvalidLengthLiteral)
+        }
         let mut add = sym - 254
         if sym > 264 {
           let idx = sym - 257
@@ -410,7 +432,7 @@ fn inflt(
         }
         let d = dm_arr[bbuf & dms]
         let dsym = d >> 4
-        if d == 0 {
+        if d == 0 || dsym > 29 {
           raise fzip_err(InvalidDistance)
         }
         let dbits = d & 15

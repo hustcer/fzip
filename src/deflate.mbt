@@ -1075,15 +1075,17 @@ fn dopt(
       }
     }
   }
+  let raw_level = opt.level.clamp(min=0, max=9)
   let level = if fast_store &&
-    opt.level > 0 &&
+    raw_level > 0 &&
     !is_compressible(dat, st.w, dat.length() - st.w) {
     0
   } else {
-    opt.level
+    raw_level
   }
-  let mem = if opt.mem != 0 {
-    12 + opt.mem
+  let raw_mem = opt.mem.clamp(min=0, max=12)
+  let mem = if raw_mem != 0 {
+    12 + raw_mem
   } else if st.l != 0 {
     compute_mem_level(dat.length())
   } else {

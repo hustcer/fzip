@@ -147,8 +147,9 @@ test "gunzip - trims oversized caller output buffer" {
 ///|
 test "gunzip - single-member fast path reuses caller output buffer" {
   let out = FixedArray::make(5, b'\x00')
-  let selected = single_member_gunzip_buffer(5, Some(out))
+  let (selected, allow_grow) = single_member_gunzip_buffer(5, 5, Some(out))
   assert_true(physical_equal(selected, out))
+  assert_eq(allow_grow, false)
   let data : FixedArray[Byte] = [b'H', b'e', b'l', b'l', b'o']
   let result = gunzip_sync(gzip_sync(data), opts={
     out: Some(out),
@@ -335,4 +336,33 @@ test "gunzip writes concatenated members into caller output buffer" {
   for i in 0..<expected.length() {
     assert_eq(decompressed[i], expected[i])
   }
+}
+
+///|
+test "gunzip - caps initial allocation on crafted huge ISIZE" {
+  // 20-byte compressed payload claiming 100 MB ISIZE must NOT pre-allocate 100 MB
+  let (buf, allow_grow) = single_member_gunzip_buffer(100000000, 20, None)
+  assert_eq(buf.length(), 65536)
+  assert_eq(allow_grow, true)
+  // End-to-end: tiny GZIP with forged 100 MB ISIZE fails quickly with ISIZE mismatch
+  let forged = gzip_sync([b'O', b'K'])
+  w4(forged, forged.length() - 4, 100000000U)
+  let res = fzip_result(() => gunzip_sync(forged))
+  guard res is Err(FzipError(code=InvalidZipData, message~)) else {
+    fail("expected InvalidZipData for forged huge ISIZE")
+  }
+  assert_true(message.contains("ISIZE mismatch"))
+}
+
+///|
+test "gunzip - legitimate high-ratio single-member stream grows smoothly" {
+  // 200 KiB of repeated bytes compresses to ~250 bytes (>800x), exercising allow_grow=true
+  let size = 200000
+  let data = FixedArray::make(size, b'A')
+  let compressed = gzip_sync(data)
+  assert_true(compressed.length() < 1024)
+  let decompressed = gunzip_sync(compressed)
+  assert_eq(decompressed.length(), size)
+  assert_eq(decompressed[0], b'A')
+  assert_eq(decompressed[size - 1], b'A')
 }
