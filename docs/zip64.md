@@ -628,7 +628,7 @@ Implementation details:
   (`src/zip.mbt:157-158`); the writer must compute this per entry. Other ZIP
   tools reject ZIP64 archives with `version_needed < 45`.
 - For the central directory, also bump the **ZIP-spec byte** of `version
-made by` to `45` when any entry is ZIP64. This field is **two bytes**, not
+  made by` to `45` when any entry is ZIP64. This field is **two bytes**, not
   one number: low byte = ZIP spec version, high byte = host OS code
   (APPNOTE §4.4.2). The current writer at `src/zip.mbt:151-155` already
   reflects this layout — it writes `b'\x14'` (= 20) into the low byte and
@@ -815,7 +815,7 @@ Required tests:
   carries ZIP64 sentinels or a ZIP64 extra field, and stamps the central
   directory `version made by` low byte to `45` while preserving `opts.os` in
   the high byte. Classic (non-ZIP64) entries still stamp `20` in `version
-needed` and in the **low byte** of `version made by`; the high byte of
+  needed` and in the **low byte** of `version made by`; the high byte of
   `version made by` always carries `opts.os` regardless of ZIP64. This
   protects the per-entry version logic from regressing during future
   refactors of `wzh`.
