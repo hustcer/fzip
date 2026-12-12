@@ -1325,3 +1325,20 @@ test "dflt_periodic_block - avoids raw-size output buffer allocation for large p
     assert_eq(decompressed[size - 64 + i], data[size - 64 + i])
   }
 }
+
+///|
+test "is_periodic - 4x unroll detects mismatches in body and tail" {
+  // Exact periodic buffer with non-multiple-of-4 tail (len = 131, period = 16)
+  let data = FixedArray::makei(131, i => (i % 16).to_byte())
+  assert_true(is_periodic(data, 131, 16))
+  // Mismatch in unrolled body (offsets 0..3 within a 4-byte step)
+  for delta in 0..<4 {
+    let bad = slc(data, 0)
+    bad[32 + delta] = b'\xFF'
+    assert_false(is_periodic(bad, 131, 16))
+  }
+  // Mismatch in final tail byte
+  let bad_tail = slc(data, 0)
+  bad_tail[130] = b'\xFF'
+  assert_false(is_periodic(bad_tail, 131, 16))
+}

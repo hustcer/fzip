@@ -303,3 +303,18 @@ test "str_from_u8 - rejects out-of-bounds offset and len" {
   // Empty slice at exact end is valid
   assert_eq(str_from_u8(data, offset=3, len=0), "")
 }
+
+///|
+test "str_to_u8 - ASCII fast path and ASCII-prefix fallback to UTF-8" {
+  // Pure ASCII returns exact length with matching bytes
+  let ascii = "ppt/slides/slide12.xml"
+  let enc_ascii = str_to_u8(ascii)
+  assert_eq(enc_ascii.length(), ascii.length())
+  assert_eq(str_from_u8(enc_ascii), ascii)
+  // Long ASCII prefix followed by multi-byte UTF-8 transitions cleanly
+  let mixed = "assets/images/logo_2026_中文😀.png"
+  let enc_mixed = str_to_u8(mixed)
+  assert_eq(str_from_u8(enc_mixed), mixed)
+  // Empty string
+  assert_eq(str_to_u8("").length(), 0)
+}
