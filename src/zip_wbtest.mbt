@@ -1477,6 +1477,37 @@ test "unzip_sync - verify_checksum rejects deflated entry with central-directory
 }
 
 ///|
+test "unzip_sync - verify_checksum validates multi-block deflated entry inline" {
+  let size = 131072
+  let mut seed = 1234567
+  let data = FixedArray::makei(size, i => {
+    if i % 256 < 192 {
+      (i % 47).to_byte()
+    } else {
+      seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+      (seed >> 16).to_byte()
+    }
+  })
+  let zipped = zip_sync([("multi.bin", data)])
+  let files = unzip_sync(zipped, opts={ verify_checksum: true, })
+  assert_eq(files.length(), 1)
+  assert_eq(files[0].0, "multi.bin")
+  assert_eq(files[0].1.length(), size)
+  assert_eq(files[0].1[0], data[0])
+  assert_eq(files[0].1[size - 1], data[size - 1])
+  // Corrupt central-directory CRC and ensure inline verification rejects it
+  let eocd = find_eocd(zipped)
+  let cd_offset = b4(zipped, eocd + 16).reinterpret_as_int()
+  let orig_crc = b4(zipped, cd_offset + 16)
+  w4(zipped, cd_offset + 16, orig_crc ^ 1U)
+  let r : Result[Array[(String, FixedArray[Byte])], FzipError] = fzip_result(() => {
+    unzip_sync(zipped, opts={ verify_checksum: true, })
+  })
+  guard r is Err(FzipError(code~, ..)) else { fail("expected error") }
+  assert_eq(code, InvalidChecksum)
+}
+
+///|
 test "unzip_sync - rejects deflated entry whose actual output exceeds declared size" {
   let data = FixedArray::make(2048, b'A')
   let zipped = zip_sync([("too-small-size.txt", data)])

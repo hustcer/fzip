@@ -378,9 +378,22 @@ fn dflt_rle_block(
   adler_state~ : AdlerState? = None,
 ) -> (FixedArray[Byte], Int32) {
   let s = if st.z != 0 { st.z } else { dat.length() }
-  let o_size = sat_add(sat_add(pre, s), sat_add(16, post))
-  let mut o = FixedArray::make(o_size, b'\x00')
   let syms_size = s / 258 + 4
+  let fallback_size = sat_add(sat_add(pre, s), sat_add(16, post))
+  // For s > periodic_dynamic_block_limit (4096), wblk never picks a stored
+  // block (fixed/dynamic Huffman encodes each 258-byte run in <= 48 bits).
+  // Size the output buffer to the worst-case compressed bound (6 B/symbol +
+  // 512 B dynamic header/padding) instead of allocating the full raw size `s`.
+  let o_size = if s > periodic_dynamic_block_limit {
+    let compressed_bound = sat_add(
+      sat_add(pre, sat_mul(syms_size, 6)),
+      sat_add(512, post),
+    )
+    compressed_bound.min(fallback_size)
+  } else {
+    fallback_size
+  }
+  let o = FixedArray::make(o_size, b'\x00')
   let syms : FixedArray[Int32] = FixedArray::make(syms_size, 0)
   let lf : FixedArray[Int32] = FixedArray::make(288, 0)
   let df : FixedArray[Int32] = FixedArray::make(32, 0)
@@ -406,7 +419,6 @@ fn dflt_rle_block(
     lf[b] += 1
     rem -= 1
   }
-  o = ensure_out(o, out_capacity_need(pre, 0, s, post))
   let pos = wblk(dat, o, st.l, syms, lf, df, 0, li, 0, s, pre * 8) - pre * 8
   match crc_state {
     Some(cs) => cs.push_range(dat, 0, s)
@@ -469,9 +481,21 @@ fn dflt_periodic_block(
       periodic_non_overlap_distance + period - rem
     }
   }
-  let o_size = sat_add(sat_add(pre, s), sat_add(16, post))
-  let mut o = FixedArray::make(o_size, b'\x00')
-  o = ensure_out(o, out_capacity_need(pre, 0, s, post))
+  let fallback_size = sat_add(sat_add(pre, s), sat_add(16, post))
+  // For large periodic inputs (`use_fixed`), Block A emits at most
+  // `main_dist + 16` bytes (<= 528 B, stored/fixed) and Block B strictly
+  // compresses `s - main_dist` bytes into <= `syms_b_cap * 6 + 512` bytes.
+  let o_size = if use_fixed {
+    let syms_b_cap = (s - main_dist + 257) / 258 + 4
+    let compressed_bound = sat_add(
+      sat_add(pre, sat_add(main_dist, 16)),
+      sat_add(sat_add(sat_mul(syms_b_cap, 6), 512), post),
+    )
+    compressed_bound.min(fallback_size)
+  } else {
+    fallback_size
+  }
+  let o = FixedArray::make(o_size, b'\x00')
   let pos = if use_fixed {
     // Two-block split for large periodic data.
     //
@@ -667,19 +691,11 @@ fn dflt(
   adler_state~ : AdlerState? = None,
 ) -> (FixedArray[Byte], Int32) {
   let s = if st.z != 0 { st.z } else { dat.length() }
-  let block_count = if s == 0 { 1 } else { 1 + (s - 1) / 7000 }
-  let block_overhead = sat_mul(block_count, 5)
-  let base_size = if lvl > 0 && s > 512 { sat_add(s >> 1, 128) } else { s }
-  let o_size = sat_add(sat_add(pre, base_size), sat_add(block_overhead, post))
-  let mut o = FixedArray::make(o_size, b'\x00')
-  let w_start = pre
-  let lst = st.l
-  let mut pos = st.r & 7
-  if lvl > 0 {
-    if s >= 3 && st.w == 0 && st.i == 0 && st.r == 0 && is_all_same(dat, s) {
+  if lvl > 0 && st.w == 0 && st.i == 0 && st.r == 0 {
+    if s >= 3 && is_all_same(dat, s) {
       return dflt_rle_block(dat, pre, post, st, crc_state~, adler_state~)
     }
-    if s >= 1024 && st.w == 0 && st.i == 0 && st.r == 0 {
+    if s >= 1024 {
       let period = detect_period(dat, s)
       if period != 0 {
         return dflt_periodic_block(
@@ -693,6 +709,16 @@ fn dflt(
         )
       }
     }
+  }
+  let block_count = if s == 0 { 1 } else { 1 + (s - 1) / 7000 }
+  let block_overhead = sat_mul(block_count, 5)
+  let base_size = if lvl > 0 && s > 512 { sat_add(s >> 1, 128) } else { s }
+  let o_size = sat_add(sat_add(pre, base_size), sat_add(block_overhead, post))
+  let mut o = FixedArray::make(o_size, b'\x00')
+  let w_start = pre
+  let lst = st.l
+  let mut pos = st.r & 7
+  if lvl > 0 {
     if pos != 0 {
       o[w_start] = (st.r >> 3).to_byte()
     }

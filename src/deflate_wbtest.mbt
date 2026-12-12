@@ -1283,3 +1283,45 @@ test "zlib roundtrip with reduced dflt allocation" {
     assert_eq(decompressed[i], data[i])
   }
 }
+
+///|
+test "dflt_rle_block - avoids raw-size output buffer allocation for large runs" {
+  let size = 262144
+  let data = FixedArray::make(size, b'\x5A')
+  let (buf, len) = dopt(
+    data,
+    { level: 6, mem: 0, dictionary: None, },
+    0,
+    0,
+    None,
+  )
+  // Output buffer should be sized to compressed bound (~6.6 KiB), not raw 256 KiB
+  assert_true(buf.length() < size / 16)
+  assert_true(len > 0 && len <= buf.length())
+  let decompressed = inflate_sync(trim_buf(buf, len))
+  assert_eq(decompressed.length(), size)
+  assert_eq(decompressed[0], b'\x5A')
+  assert_eq(decompressed[size - 1], b'\x5A')
+}
+
+///|
+test "dflt_periodic_block - avoids raw-size output buffer allocation for large periodic data" {
+  let size = 262144
+  let data = FixedArray::makei(size, i => (i % 64).to_byte())
+  let (buf, len) = dopt(
+    data,
+    { level: 6, mem: 0, dictionary: None, },
+    0,
+    0,
+    None,
+  )
+  // Output buffer should be sized to compressed bound (~7.1 KiB), not raw 256 KiB
+  assert_true(buf.length() < size / 16)
+  assert_true(len > 0 && len <= buf.length())
+  let decompressed = inflate_sync(trim_buf(buf, len))
+  assert_eq(decompressed.length(), size)
+  for i in 0..<64 {
+    assert_eq(decompressed[i], data[i])
+    assert_eq(decompressed[size - 64 + i], data[size - 64 + i])
+  }
+}
