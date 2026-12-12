@@ -64,7 +64,6 @@ fn concat_chunks(chunks : Array[FixedArray[Byte]]) -> FixedArray[Byte] {
 fn concat_chunks_checked(
   chunks : Array[FixedArray[Byte]],
   max_input_size : Int32,
-  out~ : FixedArray[Byte]? = None,
 ) -> FixedArray[Byte] raise FzipError {
   if max_input_size < 0 {
     raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
@@ -77,12 +76,7 @@ fn concat_chunks_checked(
     total += chunk.length()
   }
   if chunks.length() == 1 {
-    let single = chunks[0]
-    // An aliased output could overwrite unread blocks or container checksums.
-    if out is Some(buf) && physical_equal(buf, single) {
-      return single.copy()
-    }
-    return single
+    return chunks[0]
   }
   let data = FixedArray::make(total, b'\x00')
   let mut offset = 0
@@ -129,11 +123,7 @@ pub fn InflateStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(
-      chunks,
-      self.opts.max_input_size,
-      out=self.opts.out,
-    )
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = inflate_sync(data, opts=self.opts)
     emit_final(self.ondata, result)
   }
@@ -207,11 +197,7 @@ pub fn GunzipStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(
-      chunks,
-      self.opts.max_input_size,
-      out=self.opts.out,
-    )
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = gunzip_sync(data, opts=self.opts)
     emit_final(self.ondata, result)
   }
@@ -285,11 +271,7 @@ pub fn UnzlibStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(
-      chunks,
-      self.opts.max_input_size,
-      out=self.opts.out,
-    )
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = unzlib_sync(data, opts=self.opts)
     emit_final(self.ondata, result)
   }
@@ -326,11 +308,7 @@ pub fn DecompressStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(
-      chunks,
-      self.opts.max_input_size,
-      out=self.opts.out,
-    )
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = decompress_sync(data, opts=self.opts)
     emit_final(self.ondata, result)
   }

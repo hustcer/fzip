@@ -148,12 +148,14 @@ test "concat_chunks and concat_chunks_checked single-chunk zero-copy fast path" 
 }
 
 ///|
-test "single-chunk decompression protects aliased output only" {
+test "detach_aliased_input copies aliased buffers only" {
   let input : FixedArray[Byte] = [1, 2, 3]
   let other = input.copy()
-  let same = concat_chunks_checked([input], 3, out=Some(input))
+  let same = detach_aliased_input(input, Some(input))
   assert_false(physical_equal(same, input))
   assert_eq(same, input)
-  let distinct = concat_chunks_checked([input], 3, out=Some(other))
+  let distinct = detach_aliased_input(input, Some(other))
   assert_true(physical_equal(distinct, input))
+  let none_out = detach_aliased_input(input, None)
+  assert_true(physical_equal(none_out, input))
 }

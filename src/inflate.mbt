@@ -52,6 +52,19 @@ fn initial_inflate_size(
 }
 
 ///|
+/// Copy input bytes when a caller passes the same buffer as both input and `out`.
+fn detach_aliased_input(
+  data : FixedArray[Byte],
+  out : FixedArray[Byte]?,
+) -> FixedArray[Byte] {
+  if out is Some(buf) && physical_equal(buf, data) {
+    data.copy()
+  } else {
+    data
+  }
+}
+
+///|
 /// Core DEFLATE decompression with 32-bit bit buffer.
 /// Instead of calling bits()/bits16() per read (each doing p/8 division +
 /// 2-3 array accesses + boundary checks), we maintain a bit accumulator
@@ -90,6 +103,7 @@ fn inflt(
       None => (FixedArray::make(0, b'\x00'), 0)
     }
   }
+  let dat = detach_aliased_input(dat, buf)
   let no_buf = buf is None
   let resize = no_buf || st.i != 2
   let no_st = st.i
@@ -100,7 +114,7 @@ fn inflt(
       FixedArray::make(initial_size, b'\x00')
     }
   }
-  let fixed_limit = buf.length().min(max_output_size)
+  let mut out_limit = buf.length().min(max_output_size)
   // Scale buffer growth headroom based on input size to avoid
   // over-allocation for small data (was hardcoded 131072 = 128KB)
   let grow = if sl < 43690 { // 131072 / 3
@@ -179,16 +193,19 @@ fn inflt(
           }
           break
         }
-        if resize {
+        if l > out_limit - bt {
           if l > max_output_size - bt {
             raise fzip_err(
               InvalidZipData,
               msg="uncompressed size exceeds max_output_size",
             )
           }
-          buf = ensure_buf(buf, bt + l, max_output_size)
-        } else if l > fixed_limit - bt {
-          raise fzip_err(InvalidZipData, msg="output buffer too small")
+          if resize {
+            buf = ensure_buf(buf, bt + l, max_output_size)
+            out_limit = buf.length().min(max_output_size)
+          } else {
+            raise fzip_err(InvalidZipData, msg="output buffer too small")
+          }
         }
         dat.blit_to(buf, len=l, src_offset=s, dst_offset=bt)
         match crc_state {
@@ -219,6 +236,12 @@ fn inflt(
           bbuf = bbuf | (dat[bpos].to_int() << bcnt)
           bpos += 1
           bcnt += 8
+        }
+        if bcnt < 14 {
+          if no_st != 0 {
+            raise fzip_err(UnexpectedEOF)
+          }
+          break
         }
         let h_lit = (bbuf & 31) + 257
         let tl = h_lit + ((bbuf >> 5) & 31) + 1
@@ -255,9 +278,19 @@ fn inflt(
             bpos += 1
             bcnt += 8
           }
+          if bcnt < 3 {
+            bcnt -= 3
+            break
+          }
           clt_arr[clim[i].to_int()] = (bbuf & 7).to_byte()
           bbuf = bbuf >> 3
           bcnt -= 3
+        }
+        if bcnt < 0 {
+          if no_st != 0 {
+            raise fzip_err(UnexpectedEOF)
+          }
+          break
         }
         let clb = max_val(clt_arr)
         let clbmsk = (1 << clb) - 1
@@ -280,6 +313,9 @@ fn inflt(
           let rbits = r & 15
           bbuf = bbuf >> rbits
           bcnt -= rbits
+          if bcnt < 0 {
+            break
+          }
           let s = r >> 4
           if s < 16 {
             ldt[i] = s.to_byte()
@@ -319,6 +355,9 @@ fn inflt(
               bbuf = bbuf >> 7
               bcnt -= 7
             }
+            if bcnt < 0 {
+              break
+            }
             if n > tl - i {
               raise fzip_err(InvalidLengthLiteral)
             }
@@ -328,6 +367,12 @@ fn inflt(
               n -= 1
             }
           }
+        }
+        if bcnt < 0 {
+          if no_st != 0 {
+            raise fzip_err(UnexpectedEOF)
+          }
+          break
         }
         // split into length tree and distance tree
         let lt : FixedArray[Byte] = FixedArray::make(h_lit, b'\x00')
@@ -344,12 +389,6 @@ fn inflt(
       } else {
         raise fzip_err(InvalidBlockType)
       }
-      if bcnt < 0 {
-        if no_st != 0 {
-          raise fzip_err(UnexpectedEOF)
-        }
-        break
-      }
     }
     // decode symbols using bit buffer
     if resize {
@@ -359,6 +398,7 @@ fn inflt(
         bt + grow
       }
       buf = ensure_buf(buf, growth_target, max_output_size)
+      out_limit = buf.length().min(max_output_size)
     }
     let lms = (1 << lbt) - 1
     let dms = (1 << dbt) - 1
@@ -394,15 +434,16 @@ fn inflt(
         raise fzip_err(InvalidLengthLiteral)
       }
       if sym < 256 {
-        if bt >= max_output_size {
-          raise fzip_err(
-            InvalidZipData,
-            msg="uncompressed size exceeds max_output_size",
-          )
-        }
-        if bt >= buf.length() {
+        if bt >= out_limit {
+          if bt >= max_output_size {
+            raise fzip_err(
+              InvalidZipData,
+              msg="uncompressed size exceeds max_output_size",
+            )
+          }
           if resize {
             buf = ensure_buf(buf, bt + 1, max_output_size)
+            out_limit = buf.length().min(max_output_size)
           } else {
             raise fzip_err(InvalidZipData, msg="output buffer too small")
           }
@@ -449,12 +490,19 @@ fn inflt(
         }
         let d = dm_arr[bbuf & dms]
         let dsym = d >> 4
-        if d == 0 || dsym > 29 {
-          raise fzip_err(InvalidDistance)
-        }
         let dbits = d & 15
         bbuf = bbuf >> dbits
         bcnt -= dbits
+        if bcnt < 0 {
+          if no_st != 0 {
+            raise fzip_err(UnexpectedEOF)
+          }
+          break_outer = true
+          break
+        }
+        if d == 0 || dsym > 29 {
+          raise fzip_err(InvalidDistance)
+        }
         let mut dt_val = fd[dsym]
         if dsym > 3 {
           let b = fdeb[dsym].to_int()
@@ -475,14 +523,14 @@ fn inflt(
           break_outer = true
           break
         }
-        if resize {
+        if add > out_limit - bt {
           if add > max_output_size - bt {
             raise fzip_err(
               InvalidZipData,
               msg="uncompressed size exceeds max_output_size",
             )
           }
-          if bt + add > buf.length() {
+          if resize {
             let growth_target = if grow > max_output_size - bt {
               max_output_size
             } else {
@@ -494,9 +542,10 @@ fn inflt(
               growth_target
             }
             buf = ensure_buf(buf, target, max_output_size)
+            out_limit = buf.length().min(max_output_size)
+          } else {
+            raise fzip_err(InvalidZipData, msg="output buffer too small")
           }
-        } else if add > fixed_limit - bt {
-          raise fzip_err(InvalidZipData, msg="output buffer too small")
         }
         let end = bt + add
         // dictionary reference: fill from the preset dictionary when the
