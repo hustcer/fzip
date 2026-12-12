@@ -48,49 +48,24 @@ pub fn str_to_u8(s : String, latin1~ : Bool = false) -> FixedArray[Byte] {
       ai += 1
       ar[ai] = (128 | (c & 63)).to_byte()
       ai += 1
-    } else if c >= 0xD800 && c <= 0xDBFF {
-      // High surrogate: pair only with a valid following low surrogate (0xDC00..0xDFFF).
-      if i + 1 < l {
-        let low = s[i + 1].to_int()
+    } else {
+      if c >= 0xD800 && c <= 0xDFFF {
+        let low = if c <= 0xDBFF && i + 1 < l { s[i + 1].to_int() } else { 0 }
         if low >= 0xDC00 && low <= 0xDFFF {
           i += 1
           c = (0x10000 + ((c & 1023) << 10)) | (low & 1023)
-          ar[ai] = (240 | (c >> 18)).to_byte()
-          ai += 1
-          ar[ai] = (128 | ((c >> 12) & 63)).to_byte()
-          ai += 1
-          ar[ai] = (128 | ((c >> 6) & 63)).to_byte()
-          ai += 1
-          ar[ai] = (128 | (c & 63)).to_byte()
-          ai += 1
         } else {
-          // Lone high surrogate: emit U+FFFD without consuming the next code unit.
-          ar[ai] = b'\xEF'
-          ai += 1
-          ar[ai] = b'\xBF'
-          ai += 1
-          ar[ai] = b'\xBD'
-          ai += 1
+          // Replace only the unpaired surrogate, preserving the next code unit.
+          c = 0xFFFD
         }
-      } else {
-        // Trailing lone high surrogate: emit U+FFFD.
-        ar[ai] = b'\xEF'
-        ai += 1
-        ar[ai] = b'\xBF'
-        ai += 1
-        ar[ai] = b'\xBD'
-        ai += 1
       }
-    } else if c >= 0xDC00 && c <= 0xDFFF {
-      // Lone low surrogate: emit U+FFFD without consuming the next code unit.
-      ar[ai] = b'\xEF'
-      ai += 1
-      ar[ai] = b'\xBF'
-      ai += 1
-      ar[ai] = b'\xBD'
-      ai += 1
-    } else {
-      ar[ai] = (224 | (c >> 12)).to_byte()
+      if c > 0xFFFF {
+        ar[ai] = (240 | (c >> 18)).to_byte()
+        ai += 1
+        ar[ai] = (128 | ((c >> 12) & 63)).to_byte()
+      } else {
+        ar[ai] = (224 | (c >> 12)).to_byte()
+      }
       ai += 1
       ar[ai] = (128 | ((c >> 6) & 63)).to_byte()
       ai += 1

@@ -629,6 +629,8 @@ priv struct ZipEntryLayout {
 /// `sanitized_extra` is the user's `opts.extra` with reserved-id `0x0001`
 /// (ZIP64 extended information) entries removed — fzip owns that id.
 priv struct ZipLayout {
+  compression : Int32
+  flag : Int32
   entries : Array[ZipEntryLayout]
   cd_offset : Int64
   cd_size : Int64
@@ -692,10 +694,10 @@ fn compute_zip_layout(
   // Pass A: compress entries; decide zip64_local from sizes alone.
   let computed : Array[ZipEntryComputed] = []
   validate_zip_entry_count(files.length())
+  let level = opts.level.clamp(min=0, max=9)
+  let compression = if level == 0 { 0 } else { 8 }
   for i in 0..<files.length() {
     let (fn_str, file) = files[i]
-    let level = opts.level.clamp(min=0, max=9)
-    let compression = if level == 0 { 0 } else { 8 }
     let fn_data = str_to_u8(fn_str)
     if fn_data.length() > max_filename_length {
       raise fzip_err(
@@ -713,7 +715,7 @@ fn compute_zip_layout(
     let (compressed, c_len) = if compression != 0 {
       dopt(
         file,
-        { level: opts.level, mem: opts.mem, dictionary: None, },
+        { level, mem: opts.mem, dictionary: None, },
         0,
         0,
         None,
@@ -828,7 +830,16 @@ fn compute_zip_layout(
   let total_size = cd_offset + cd_size + zip64_section + 22L
   // Validate the final archive size fits the sync API's `Int` budget.
   let _ = zip64_to_int(total_size, "archive total size")
-  { entries, cd_offset, cd_size, total_size, archive_zip64, sanitized_extra, }
+  {
+    compression,
+    flag: dbf(level),
+    entries,
+    cd_offset,
+    cd_size,
+    total_size,
+    archive_zip64,
+    sanitized_extra,
+  }
 }
 
 ///|
@@ -850,9 +861,8 @@ fn build_zip_sync(
   } else {
     None
   }
-  let level = opts.level.clamp(min=0, max=9)
-  let flag = dbf(level)
-  let compression = if level == 0 { 0 } else { 8 }
+  let flag = layout.flag
+  let compression = layout.compression
   // Local headers + compressed data
   for entry in layout.entries {
     let lo = entry.local_offset.to_int()

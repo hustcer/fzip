@@ -190,7 +190,7 @@ fn try_gunzip_single_member(
   if inflate_st.final_ == 0 || !(inflate_st.lm is None) {
     raise fzip_err(UnexpectedEOF, msg="truncated gzip DEFLATE data")
   }
-  let actual_footer = shft(inflate_st.pos)
+  let actual_footer = inflate_st.end_byte()
   if actual_footer < data_start || actual_footer > footer {
     raise fzip_err(InvalidHeader, msg="invalid gzip data")
   }
@@ -323,7 +323,7 @@ pub fn gunzip_sync(
     if inflate_st.final_ == 0 || !(inflate_st.lm is None) {
       raise fzip_err(UnexpectedEOF, msg="truncated gzip DEFLATE data")
     }
-    let footer = shft(inflate_st.pos)
+    let footer = inflate_st.end_byte()
     if footer < data_start || footer > data.length() - 8 {
       raise fzip_err(InvalidHeader, msg="invalid gzip data")
     }

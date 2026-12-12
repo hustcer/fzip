@@ -1342,3 +1342,12 @@ test "is_periodic - 4x unroll detects mismatches in body and tail" {
   bad_tail[130] = b'\xFF'
   assert_false(is_periodic(bad_tail, 131, 16))
 }
+
+///|
+test "stored block cost respects 16-bit LEN before converting to bits" {
+  assert_true(can_store_block(0, 65535, 65540 * 8))
+  assert_false(can_store_block(0, 65535, 65540 * 8 - 1))
+  for len in [65536, 268435451, 268435456, max_int_val()] {
+    assert_false(can_store_block(0, len, max_int_val()))
+  }
+}

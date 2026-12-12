@@ -139,7 +139,8 @@ pub fn zlib_sync(
 ///|
 /// Decompress a Zlib stream.
 ///
-/// The Zlib header is validated before inflating the inner DEFLATE payload. The
+/// `max_input_size` covers the complete stream, including the header, optional
+/// dictionary ID and footer. The header is validated before inflation. The
 /// Adler-32 footer is verified by default and can be disabled with
 /// `UnzlibOptions.verify_checksum` for trusted inputs. For dictionary streams,
 /// fzip always verifies that the header DICTID matches the provided dictionary,
@@ -148,6 +149,9 @@ pub fn unzlib_sync(
   data : FixedArray[Byte],
   opts~ : UnzlibOptions = UnzlibOptions::default(),
 ) -> FixedArray[Byte] raise FzipError {
+  if data.length() > opts.max_input_size {
+    raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
+  }
   let st = zls(data, opts.dictionary)
   let end = data.length() - 4
   if end < st {
@@ -173,7 +177,7 @@ pub fn unzlib_sync(
   if inflate_st.final_ == 0 || !(inflate_st.lm is None) {
     raise fzip_err(UnexpectedEOF, msg="truncated zlib DEFLATE data")
   }
-  let actual_end = shft(inflate_st.pos)
+  let actual_end = inflate_st.end_byte()
   if actual_end != end {
     raise fzip_err(InvalidZipData, msg="trailing data in zlib stream")
   }

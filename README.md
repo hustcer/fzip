@@ -183,6 +183,11 @@ stream.push(chunk2, final_=true)
 
 Available streams: `DeflateStream`, `InflateStream`, `GzipStream`, `GunzipStream`, `ZlibStream`, `UnzlibStream`, `DecompressStream`.
 
+Decompression streams buffer input until the final push. They check the total
+before merging chunks. For both synchronous and stream APIs, `max_input_size`
+counts the complete GZIP or Zlib stream, including headers and footers.
+`max_output_size` also applies when you supply a larger `out` buffer.
+
 ### Security Features
 
 `fzip` includes checks for common compression and archive issues:
