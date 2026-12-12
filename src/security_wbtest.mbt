@@ -343,3 +343,56 @@ test "security/inflate - rejects invalid dat_off/dat_end range" {
     fail("expected InvalidZipData for dat_end > dat.length()")
   }
 }
+
+///|
+test "security/inflate - empty input raises UnexpectedEOF" {
+  let empty : FixedArray[Byte] = []
+  let res = fzip_result(() => inflate_sync(empty))
+  guard res is Err(FzipError(code=UnexpectedEOF, ..)) else {
+    fail("expected UnexpectedEOF for empty inflate_sync input")
+  }
+}
+
+///|
+test "security/zip64 - read_zip64_entry_extra rejects invalid range" {
+  let data : FixedArray[Byte] = [b'\x01', b'\x00', b'\x00', b'\x00']
+  let res_neg_off = fzip_result(() => {
+    read_zip64_entry_extra(
+      data,
+      -1,
+      4,
+      classic_compressed=0U,
+      classic_uncompressed=0U,
+      classic_local_offset=0U,
+    )
+  })
+  guard res_neg_off is Err(FzipError(code=InvalidZipData, ..)) else {
+    fail("expected InvalidZipData for negative extra_offset")
+  }
+  let res_neg_len = fzip_result(() => {
+    read_zip64_entry_extra(
+      data,
+      0,
+      -1,
+      classic_compressed=0U,
+      classic_uncompressed=0U,
+      classic_local_offset=0U,
+    )
+  })
+  guard res_neg_len is Err(FzipError(code=InvalidZipData, ..)) else {
+    fail("expected InvalidZipData for negative extra_len")
+  }
+  let res_oob = fzip_result(() => {
+    read_zip64_entry_extra(
+      data,
+      2,
+      4,
+      classic_compressed=0U,
+      classic_uncompressed=0U,
+      classic_local_offset=0U,
+    )
+  })
+  guard res_oob is Err(FzipError(code=InvalidZipData, ..)) else {
+    fail("expected InvalidZipData for out-of-bounds extra field range")
+  }
+}

@@ -207,7 +207,9 @@ pub(all) struct ZipEntryOptions {
   extra : Array[(Int32, FixedArray[Byte])]
   /// Central directory file comment.
   comment : String
-  /// Modification time value written into ZIP headers.
+  /// Raw 4-byte MS-DOS modification time/date value written directly into ZIP
+  /// headers (low 16 bits = DOS time, high 16 bits = DOS date; not Unix epoch
+  /// seconds).
   mtime : Int32
 }
 
