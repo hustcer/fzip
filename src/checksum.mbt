@@ -240,12 +240,84 @@ fn crc32_update_range(
 }
 
 ///|
+/// Update an internal CRC-32 state over an immutable `BytesView` using
+/// Slice-by-16, falling back to Slice-by-8 then a byte loop for the tail.
+fn crc32_update_bytes_view(crc : UInt32, data : BytesView) -> UInt32 {
+  let end = data.length()
+  let mut c = crc
+  let mut i = 0
+  while i + 15 < end {
+    c = c ^
+      (
+        data[i].to_uint() |
+        (data[i + 1].to_uint() << 8) |
+        (data[i + 2].to_uint() << 16) |
+        (data[i + 3].to_uint() << 24)
+      )
+    let d = data[i + 4].to_uint() |
+      (data[i + 5].to_uint() << 8) |
+      (data[i + 6].to_uint() << 16) |
+      (data[i + 7].to_uint() << 24)
+    c = crct15[(c & 0xFFU).reinterpret_as_int()] ^
+      crct14[((c >> 8) & 0xFFU).reinterpret_as_int()] ^
+      crct13[((c >> 16) & 0xFFU).reinterpret_as_int()] ^
+      crct12[(c >> 24).reinterpret_as_int()] ^
+      crct11[(d & 0xFFU).reinterpret_as_int()] ^
+      crct10[((d >> 8) & 0xFFU).reinterpret_as_int()] ^
+      crct9[((d >> 16) & 0xFFU).reinterpret_as_int()] ^
+      crct8[(d >> 24).reinterpret_as_int()] ^
+      crct7[data[i + 8].to_int()] ^
+      crct6[data[i + 9].to_int()] ^
+      crct5[data[i + 10].to_int()] ^
+      crct4[data[i + 11].to_int()] ^
+      crct3[data[i + 12].to_int()] ^
+      crct2[data[i + 13].to_int()] ^
+      crct1[data[i + 14].to_int()] ^
+      crct[data[i + 15].to_int()]
+    i += 16
+  }
+  while i + 7 < end {
+    c = c ^
+      (
+        data[i].to_uint() |
+        (data[i + 1].to_uint() << 8) |
+        (data[i + 2].to_uint() << 16) |
+        (data[i + 3].to_uint() << 24)
+      )
+    c = crct7[(c & 0xFFU).reinterpret_as_int()] ^
+      crct6[((c >> 8) & 0xFFU).reinterpret_as_int()] ^
+      crct5[((c >> 16) & 0xFFU).reinterpret_as_int()] ^
+      crct4[(c >> 24).reinterpret_as_int()] ^
+      crct3[data[i + 4].to_int()] ^
+      crct2[data[i + 5].to_int()] ^
+      crct1[data[i + 6].to_int()] ^
+      crct[data[i + 7].to_int()]
+    i += 8
+  }
+  while i < end {
+    c = crct[((c ^ data[i].to_uint()) & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
+    i += 1
+  }
+  c
+}
+
+///|
 /// Compute the CRC-32 checksum of `data`.
 ///
 /// The returned value uses the standard reflected CRC-32 polynomial
 /// `0xEDB88320`, matching the checksum stored in GZIP and ZIP records.
 pub fn crc32(data : FixedArray[Byte]) -> UInt32 {
   crc32_update_range(0xFFFFFFFFU, data, 0, data.length()) ^ 0xFFFFFFFFU
+}
+
+///|
+/// Compute the CRC-32 checksum of immutable bytes (`Bytes` or `BytesView`)
+/// without allocating an intermediate `FixedArray[Byte]`.
+///
+/// The returned value uses the standard reflected CRC-32 polynomial
+/// `0xEDB88320`, matching the checksum stored in GZIP and ZIP records.
+pub fn crc32_bytes(data : BytesView) -> UInt32 {
+  crc32_update_bytes_view(0xFFFFFFFFU, data) ^ 0xFFFFFFFFU
 }
 
 ///|
@@ -288,6 +360,59 @@ fn CRC32State::digest(self : CRC32State) -> UInt32 {
 /// The returned `UInt` uses fzip's little-endian footer representation, so it
 /// matches the value read from Zlib streams by fzip's byte readers.
 pub fn adler32(data : FixedArray[Byte]) -> UInt32 {
+  let mut a : UInt32 = 1U
+  let mut b : UInt32 = 0U
+  let l = data.length()
+  let mut i = 0
+  while i < l {
+    let e = if i + 2655 < l { i + 2655 } else { l }
+    while i + 7 < e {
+      let b0 = data[i].to_uint()
+      let b1 = data[i + 1].to_uint()
+      let b2 = data[i + 2].to_uint()
+      let b3 = data[i + 3].to_uint()
+      let b4 = data[i + 4].to_uint()
+      let b5 = data[i + 5].to_uint()
+      let b6 = data[i + 6].to_uint()
+      let b7 = data[i + 7].to_uint()
+      a = a + b0
+      b = b + a
+      a = a + b1
+      b = b + a
+      a = a + b2
+      b = b + a
+      a = a + b3
+      b = b + a
+      a = a + b4
+      b = b + a
+      a = a + b5
+      b = b + a
+      a = a + b6
+      b = b + a
+      a = a + b7
+      b = b + a
+      i += 8
+    }
+    while i < e {
+      a = a + data[i].to_uint()
+      b = b + a
+      i += 1
+    }
+    a = (a & 65535U) + 15U * (a >> 16)
+    b = (b & 65535U) + 15U * (b >> 16)
+  }
+  a = a % 65521U
+  b = b % 65521U
+  ((a & 0xFFU) << 24) | ((a & 0xFF00U) << 8) | ((b & 0xFFU) << 8) | (b >> 8)
+}
+
+///|
+/// Compute the Adler-32 checksum of immutable bytes (`Bytes` or `BytesView`)
+/// without allocating an intermediate `FixedArray[Byte]`.
+///
+/// The returned `UInt32` uses fzip's little-endian footer representation, so it
+/// matches the value read from Zlib streams by fzip's byte readers.
+pub fn adler32_bytes(data : BytesView) -> UInt32 {
   let mut a : UInt32 = 1U
   let mut b : UInt32 = 0U
   let l = data.length()

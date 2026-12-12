@@ -8,9 +8,13 @@ import {
 // Values
 pub fn adler32(FixedArray[Byte]) -> UInt32
 
+pub fn adler32_bytes(BytesView) -> UInt32
+
 pub fn compress_sync(FixedArray[Byte], opts? : GzipOptions) -> FixedArray[Byte]
 
 pub fn crc32(FixedArray[Byte]) -> UInt32
+
+pub fn crc32_bytes(BytesView) -> UInt32
 
 pub fn decompress_sync(FixedArray[Byte], opts? : InflateOptions) -> FixedArray[Byte] raise FzipError
 
