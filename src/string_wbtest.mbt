@@ -245,3 +245,61 @@ test "str_from_u8 - accepts valid multi-byte boundaries" {
   // U+10FFFF (largest Unicode codepoint): 0xF4 0x8F 0xBF 0xBF
   let _ = str_from_u8([b'\xF4', b'\x8F', b'\xBF', b'\xBF'])
 }
+
+///|
+test "str_to_u8 - lone surrogates emit U+FFFD without corrupting adjacent chars" {
+  // Lone low surrogate (0xDC00) followed by 'A' (0x41)
+  let lone_low = String::from_array([(0xDC00).unsafe_to_char(), 'A'])
+  let enc_low = str_to_u8(lone_low)
+  assert_eq(enc_low.length(), 4)
+  assert_eq(enc_low[0], b'\xEF')
+  assert_eq(enc_low[1], b'\xBF')
+  assert_eq(enc_low[2], b'\xBD')
+  assert_eq(enc_low[3], b'\x41')
+  assert_eq(str_from_u8(enc_low), "\uFFFDA")
+  // Lone high surrogate (0xD800) followed by 'B' (0x42)
+  let lone_high = String::from_array([(0xD800).unsafe_to_char(), 'B'])
+  let enc_high = str_to_u8(lone_high)
+  assert_eq(enc_high.length(), 4)
+  assert_eq(enc_high[0], b'\xEF')
+  assert_eq(enc_high[1], b'\xBF')
+  assert_eq(enc_high[2], b'\xBD')
+  assert_eq(enc_high[3], b'\x42')
+  assert_eq(str_from_u8(enc_high), "\uFFFDB")
+  // Trailing lone high surrogate (0xD83D)
+  let trailing_high = String::from_array(['X', (0xD83D).unsafe_to_char()])
+  let enc_trail = str_to_u8(trailing_high)
+  assert_eq(enc_trail.length(), 4)
+  assert_eq(enc_trail[0], b'\x58')
+  assert_eq(enc_trail[1], b'\xEF')
+  assert_eq(enc_trail[2], b'\xBF')
+  assert_eq(enc_trail[3], b'\xBD')
+  assert_eq(str_from_u8(enc_trail), "X\uFFFD")
+}
+
+///|
+test "str_from_u8 - rejects out-of-bounds offset and len" {
+  let data : FixedArray[Byte] = [b'a', b'b', b'c']
+  // Negative offset
+  let r1 = fzip_result(() => str_from_u8(data, offset=-1))
+  guard r1 is Err(FzipError(code=InvalidUTF8, ..)) else {
+    fail("expected InvalidUTF8 for negative offset")
+  }
+  // Offset past end
+  let r2 = fzip_result(() => str_from_u8(data, offset=4))
+  guard r2 is Err(FzipError(code=InvalidUTF8, ..)) else {
+    fail("expected InvalidUTF8 for offset > length")
+  }
+  // Length past end
+  let r3 = fzip_result(() => str_from_u8(data, offset=2, len=2))
+  guard r3 is Err(FzipError(code=InvalidUTF8, ..)) else {
+    fail("expected InvalidUTF8 for offset + len > length")
+  }
+  // Overflowing offset + len
+  let r4 = fzip_result(() => str_from_u8(data, offset=1, len=max_int_val()))
+  guard r4 is Err(FzipError(code=InvalidUTF8, ..)) else {
+    fail("expected InvalidUTF8 for overflowing len")
+  }
+  // Empty slice at exact end is valid
+  assert_eq(str_from_u8(data, offset=3, len=0), "")
+}

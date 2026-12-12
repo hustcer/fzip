@@ -150,3 +150,196 @@ test "security/decompress - empty input" {
   let result = fzip_result(() => decompress_sync(data))
   let _ = result
 }
+
+///|
+test "security/inflate - fixed Huffman rejects illegal distance symbols 30 and 31" {
+  for bad_dsym in [30, 31] {
+    let buf = FixedArray::make(16, b'\x00')
+    let mut p = 0
+    // BFINAL=1, BTYPE=01 (fixed Huffman)
+    wbits(buf, p, 3)
+    p += 3
+    // Literal 'A'
+    wbits16(buf, p, flm[65])
+    p += flt[65].to_int()
+    // Length 3 (sym=257)
+    wbits16(buf, p, flm[257])
+    p += flt[257].to_int()
+    // Illegal distance symbol 30 or 31 (previously dsym=31 panicked on fd[31])
+    wbits16(buf, p, fdm[bad_dsym])
+    p += fdt[bad_dsym].to_int()
+    // EOB
+    wbits16(buf, p, flm[256])
+    p += flt[256].to_int()
+    let stream = slc(buf, 0, e=shft(p))
+    let result = fzip_result(() => inflate_sync(stream))
+    guard result is Err(FzipError(code=InvalidDistance, ..)) else {
+      fail(
+        "expected InvalidDistance for fixed Huffman dsym=" +
+        bad_dsym.to_string(),
+      )
+    }
+  }
+}
+
+///|
+test "security/inflate - fixed Huffman rejects illegal length symbols 286 and 287" {
+  for bad_sym in [286, 287] {
+    let buf = FixedArray::make(16, b'\x00')
+    let mut p = 0
+    wbits(buf, p, 3)
+    p += 3
+    wbits16(buf, p, flm[bad_sym])
+    p += flt[bad_sym].to_int()
+    wbits16(buf, p, fdm[0])
+    p += fdt[0].to_int()
+    wbits16(buf, p, flm[256])
+    p += flt[256].to_int()
+    let stream = slc(buf, 0, e=shft(p))
+    let result = fzip_result(() => inflate_sync(stream))
+    guard result is Err(FzipError(code=InvalidLengthLiteral, ..)) else {
+      fail(
+        "expected InvalidLengthLiteral for fixed Huffman sym=" +
+        bad_sym.to_string(),
+      )
+    }
+  }
+}
+
+///|
+test "security/inflate - dynamic Huffman rejects oversubscribed code-length tree" {
+  let buf = FixedArray::make(16, b'\x00')
+  let mut p = 0
+  // BFINAL=1, BTYPE=10 (dynamic Huffman)
+  wbits(buf, p, 5)
+  p += 3
+  // HLIT=0 (257), HDIST=0 (1), HCLEN=0 (4)
+  wbits(buf, p, 0)
+  p += 14
+  // 4 code-length code lengths: 1, 1, 1, 0 (oversubscribed: 3 codes of length 1)
+  wbits(buf, p, 1)
+  p += 3
+  wbits(buf, p, 1)
+  p += 3
+  wbits(buf, p, 1)
+  p += 3
+  wbits(buf, p, 0)
+  p += 3
+  let stream = slc(buf, 0, e=shft(p) + 2)
+  let result = fzip_result(() => inflate_sync(stream))
+  guard result is Err(FzipError(code=InvalidLengthLiteral, ..)) else {
+    fail(
+      "expected InvalidLengthLiteral for oversubscribed dynamic code-length tree",
+    )
+  }
+}
+
+///|
+test "security/inflate - dynamic Huffman rejects unassigned code-length code" {
+  let buf = FixedArray::make(16, b'\x00')
+  let mut p = 0
+  // BFINAL=1, BTYPE=10 (dynamic Huffman)
+  wbits(buf, p, 5)
+  p += 3
+  // HLIT=0 (257), HDIST=0 (1), HCLEN=0 (4)
+  wbits(buf, p, 0)
+  p += 14
+  // Only 1 code-length symbol (len=1, code=0); code=1 is unassigned (clm[1]==0)
+  wbits(buf, p, 1)
+  p += 3
+  wbits(buf, p, 0)
+  p += 3
+  wbits(buf, p, 0)
+  p += 3
+  wbits(buf, p, 0)
+  p += 3
+  // Emit bit 1 (unassigned code) plus padding bytes so it is not EOF
+  wbits(buf, p, 0xFF)
+  p += 8
+  let stream = slc(buf, 0, e=shft(p) + 2)
+  let result = fzip_result(() => inflate_sync(stream))
+  guard result is Err(FzipError(code=InvalidLengthLiteral, ..)) else {
+    fail("expected InvalidLengthLiteral for unassigned clm code")
+  }
+}
+
+///|
+test "security/inflate - stored block validates LEN/NLEN complement" {
+  // Invalid NLEN (0x0000 instead of 0xFFFC for LEN=3)
+  let bad_stored : FixedArray[Byte] = [
+    b'\x01', b'\x03', b'\x00', b'\x00', b'\x00', b'a', b'b', b'c',
+  ]
+  let bad_res = fzip_result(() => inflate_sync(bad_stored))
+  guard bad_res is Err(FzipError(code=InvalidZipData, ..)) else {
+    fail("expected InvalidZipData for stored block NLEN mismatch")
+  }
+  // Valid NLEN (0xFFFC for LEN=3)
+  let good_stored : FixedArray[Byte] = [
+    b'\x01', b'\x03', b'\x00', b'\xFC', b'\xFF', b'a', b'b', b'c',
+  ]
+  let decoded = inflate_sync(good_stored)
+  assert_eq(decoded.length(), 3)
+  assert_eq(decoded[0], b'a')
+  assert_eq(decoded[1], b'b')
+  assert_eq(decoded[2], b'c')
+}
+
+///|
+test "security/deflate - out-of-range level and mem are clamped safely" {
+  let payload = str_to_u8("hello world hello world hello world")
+  for bad_level in [-5, -1, 10, 99] {
+    for bad_mem in [-3, 13, 100] {
+      let c = deflate_sync(payload, opts={
+        level: bad_level,
+        mem: bad_mem,
+        dictionary: None,
+      })
+      let d = inflate_sync(c)
+      assert_eq(str_from_u8(d), "hello world hello world hello world")
+    }
+  }
+  // Also verify zip_sync with out-of-range level/mem
+  let z = zip_sync([("a.txt", payload)], opts={
+    ..ZipEntryOptions::default(),
+    level: -1,
+    mem: 50,
+  })
+  let entries = unzip_sync(z, opts={ verify_checksum: true, })
+  assert_eq(entries.length(), 1)
+  assert_eq(str_from_u8(entries[0].1), "hello world hello world hello world")
+}
+
+///|
+test "security/inflate - rejects invalid dat_off/dat_end range" {
+  let data : FixedArray[Byte] = [b'\x03', b'\x00']
+  let res1 = fzip_result(() => {
+    inflt(
+      data,
+      InflateState::new(2),
+      None,
+      None,
+      default_max_input_size,
+      default_max_output_size,
+      dat_off=-1,
+      dat_end=2,
+    )
+  })
+  guard res1 is Err(FzipError(code=InvalidZipData, ..)) else {
+    fail("expected InvalidZipData for negative dat_off")
+  }
+  let res2 = fzip_result(() => {
+    inflt(
+      data,
+      InflateState::new(2),
+      None,
+      None,
+      default_max_input_size,
+      default_max_output_size,
+      dat_off=0,
+      dat_end=10,
+    )
+  })
+  guard res2 is Err(FzipError(code=InvalidZipData, ..)) else {
+    fail("expected InvalidZipData for dat_end > dat.length()")
+  }
+}

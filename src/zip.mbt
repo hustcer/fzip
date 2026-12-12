@@ -694,7 +694,8 @@ fn compute_zip_layout(
   validate_zip_entry_count(files.length())
   for i in 0..<files.length() {
     let (fn_str, file) = files[i]
-    let compression = if opts.level == 0 { 0 } else { 8 }
+    let level = opts.level.clamp(min=0, max=9)
+    let compression = if level == 0 { 0 } else { 8 }
     let fn_data = str_to_u8(fn_str)
     if fn_data.length() > max_filename_length {
       raise fzip_err(
@@ -849,8 +850,9 @@ fn build_zip_sync(
   } else {
     None
   }
-  let flag = dbf(opts.level)
-  let compression = if opts.level == 0 { 0 } else { 8 }
+  let level = opts.level.clamp(min=0, max=9)
+  let flag = dbf(level)
+  let compression = if level == 0 { 0 } else { 8 }
   // Local headers + compressed data
   for entry in layout.entries {
     let lo = entry.local_offset.to_int()

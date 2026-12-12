@@ -31,18 +31,46 @@ pub fn str_to_u8(s : String, latin1~ : Bool = false) -> FixedArray[Byte] {
       ai += 1
       ar[ai] = (128 | (c & 63)).to_byte()
       ai += 1
-    } else if c > 55295 && c < 57344 {
-      // surrogate pair: combine high + low surrogate into a single codepoint
-      i += 1
-      let low = if i < l { s[i].to_int() } else { 0 }
-      c = (65536 + ((c & 1023) << 10)) | (low & 1023)
-      ar[ai] = (240 | (c >> 18)).to_byte()
+    } else if c >= 0xD800 && c <= 0xDBFF {
+      // High surrogate: pair only with a valid following low surrogate (0xDC00..0xDFFF).
+      if i + 1 < l {
+        let low = s[i + 1].to_int()
+        if low >= 0xDC00 && low <= 0xDFFF {
+          i += 1
+          c = (0x10000 + ((c & 1023) << 10)) | (low & 1023)
+          ar[ai] = (240 | (c >> 18)).to_byte()
+          ai += 1
+          ar[ai] = (128 | ((c >> 12) & 63)).to_byte()
+          ai += 1
+          ar[ai] = (128 | ((c >> 6) & 63)).to_byte()
+          ai += 1
+          ar[ai] = (128 | (c & 63)).to_byte()
+          ai += 1
+        } else {
+          // Lone high surrogate: emit U+FFFD without consuming the next code unit.
+          ar[ai] = b'\xEF'
+          ai += 1
+          ar[ai] = b'\xBF'
+          ai += 1
+          ar[ai] = b'\xBD'
+          ai += 1
+        }
+      } else {
+        // Trailing lone high surrogate: emit U+FFFD.
+        ar[ai] = b'\xEF'
+        ai += 1
+        ar[ai] = b'\xBF'
+        ai += 1
+        ar[ai] = b'\xBD'
+        ai += 1
+      }
+    } else if c >= 0xDC00 && c <= 0xDFFF {
+      // Lone low surrogate: emit U+FFFD without consuming the next code unit.
+      ar[ai] = b'\xEF'
       ai += 1
-      ar[ai] = (128 | ((c >> 12) & 63)).to_byte()
+      ar[ai] = b'\xBF'
       ai += 1
-      ar[ai] = (128 | ((c >> 6) & 63)).to_byte()
-      ai += 1
-      ar[ai] = (128 | (c & 63)).to_byte()
+      ar[ai] = b'\xBD'
       ai += 1
     } else {
       ar[ai] = (224 | (c >> 12)).to_byte()
@@ -83,7 +111,13 @@ pub fn str_from_u8(
   offset~ : Int32 = 0,
   len~ : Int32 = -1,
 ) -> String raise FzipError {
+  if offset < 0 || offset > data.length() {
+    raise fzip_err(InvalidUTF8, msg="str_from_u8 offset out of bounds")
+  }
   let actual_len = if len < 0 { data.length() - offset } else { len }
+  if actual_len > data.length() - offset {
+    raise fzip_err(InvalidUTF8, msg="str_from_u8 length out of bounds")
+  }
   let end = offset + actual_len
   if latin1 {
     let buf = StringBuilder()

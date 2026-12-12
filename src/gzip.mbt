@@ -103,19 +103,31 @@ fn gzhl(o : GzipOptions) -> Int32 {
 }
 
 ///|
-/// Select the fixed output buffer for the single-member fast path.
+/// Select the initial output buffer and inflate mode for the single-member fast path.
+/// When `out` is None, cap pre-allocation relative to compressed input size so a
+/// tiny crafted GZIP stream with a huge ISIZE cannot force a 100 MB allocation
+/// before a single DEFLATE byte is decoded.
 fn single_member_gunzip_buffer(
   isize : Int32,
+  compressed_len : Int32,
   out : FixedArray[Byte]?,
-) -> FixedArray[Byte] raise FzipError {
+) -> (FixedArray[Byte], Bool) raise FzipError {
   match out {
     Some(buf) => {
       if isize > buf.length() {
         raise fzip_err(InvalidZipData, msg="output buffer too small")
       }
-      buf
+      (buf, false)
     }
-    None => FixedArray::make(isize, b'\x00')
+    None => {
+      let ratio_cap = sat_mul(compressed_len, 16)
+      let safe_cap = if ratio_cap > 65536 { ratio_cap } else { 65536 }
+      if isize <= safe_cap {
+        (FixedArray::make(isize, b'\x00'), false)
+      } else {
+        (FixedArray::make(safe_cap, b'\x00'), true)
+      }
+    }
   }
 }
 
@@ -136,8 +148,17 @@ fn try_gunzip_single_member(
   } else {
     None
   }
-  let inflate_st = InflateState::new(2)
-  let output = single_member_gunzip_buffer(isize, opts.out)
+  let (output, allow_grow) = single_member_gunzip_buffer(
+    isize,
+    footer - data_start,
+    opts.out,
+  )
+  let inflate_st = InflateState::new(if allow_grow { 0 } else { 2 })
+  let max_out = if allow_grow && isize < opts.max_output_size {
+    isize
+  } else {
+    opts.max_output_size
+  }
   let (buf, len) = try
     inflt(
       data,
@@ -145,7 +166,7 @@ fn try_gunzip_single_member(
       Some(output),
       opts.dictionary,
       opts.max_input_size,
-      opts.max_output_size,
+      max_out,
       dat_off=data_start,
       dat_end=footer,
       crc_state=crc_st,

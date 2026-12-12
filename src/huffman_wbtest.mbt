@@ -112,3 +112,48 @@ test "huffman pool correctness - multiple trees" {
     assert_eq(codes1[i], codes1_again[i])
   }
 }
+
+///|
+test "h_map_decode - rejects oversubscribed Huffman trees" {
+  // 3 symbols with code length 1: Kraft sum = 3/2 > 1
+  let over_small : FixedArray[Byte] = [b'\x01', b'\x01', b'\x01']
+  let res1 = fzip_result(() => h_map_decode(over_small, 1))
+  guard res1 is Err(FzipError(code=InvalidLengthLiteral, ..)) else {
+    fail("expected InvalidLengthLiteral for oversubscribed 1-bit tree")
+  }
+  // 3 symbols with length 1 + 1 symbol with length 15: previously panicked on rev[32768]
+  let over_15 : FixedArray[Byte] = [b'\x01', b'\x01', b'\x01', b'\x0F']
+  let res2 = fzip_result(() => {
+    h_map_decode(over_15, 15, err_code=InvalidDistance)
+  })
+  guard res2 is Err(FzipError(code=InvalidDistance, ..)) else {
+    fail("expected InvalidDistance for oversubscribed 15-bit distance tree")
+  }
+  // Valid incomplete single-symbol tree and empty tree (mb = 0) must still work
+  let single : FixedArray[Byte] = [b'\x00', b'\x01']
+  let tbl = h_map_decode(single, 1)
+  assert_eq(tbl.length(), 2)
+  assert_eq(tbl[0], (1 << 4) | 1)
+  assert_eq(tbl[1], 0)
+  let empty = h_map_decode([b'\x00'], 0)
+  assert_eq(empty.length(), 1)
+  assert_eq(empty[0], 0)
+}
+
+///|
+test "h_tree - handles frequencies exceeding legacy 25001 sentinel" {
+  // Frequencies > 25001 occur in large RLE/periodic blocks (>6.45 MB).
+  // Previously the hardcoded sentinel 25001 caused an out-of-bounds panic.
+  let freq : FixedArray[Int32] = FixedArray::make(5, 0)
+  freq[0] = 1
+  freq[1] = 1
+  freq[2] = 26000
+  freq[3] = 27000
+  freq[4] = 30000
+  let (codes, max_bits) = h_tree(freq, 15)
+  assert_eq(codes.length(), 5)
+  assert_true(max_bits > 0 && max_bits <= 15)
+  for i in 0..<5 {
+    assert_true(codes[i].to_int() > 0 && codes[i].to_int() <= 15)
+  }
+}

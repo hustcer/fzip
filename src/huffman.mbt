@@ -72,6 +72,63 @@ fn h_map(cd : FixedArray[Byte], mb : Int32, r : Int32) -> FixedArray[Int32] {
 }
 
 ///|
+/// Create a validated Huffman decode mapping from untrusted code lengths.
+/// Rejects oversubscribed trees (where the Kraft sum exceeds 2^mb) and
+/// out-of-range bit lengths before indexing `rev` or the decode table.
+fn h_map_decode(
+  cd : FixedArray[Byte],
+  mb : Int32,
+  err_code~ : FzipErrorCode = InvalidLengthLiteral,
+) -> FixedArray[Int32] raise FzipError {
+  if mb < 0 || mb > 15 {
+    raise fzip_err(err_code, msg="invalid Huffman max bit length")
+  }
+  if mb == 0 {
+    return FixedArray::make(1, 0)
+  }
+  let s = cd.length()
+  let l : FixedArray[Int32] = FixedArray::make(mb, 0)
+  for i in 0..<s {
+    let cl = cd[i].to_int()
+    if cl > mb {
+      raise fzip_err(err_code, msg="Huffman code length exceeds max bits")
+    }
+    if cl != 0 {
+      l[cl - 1] = l[cl - 1] + 1
+    }
+  }
+  // Verify Kraft inequality: sum(l[k] * 2^(mb - 1 - k)) <= 2^mb
+  let mut left = 1
+  for i in 0..<mb {
+    left = (left << 1) - l[i]
+    if left < 0 {
+      raise fzip_err(err_code, msg="oversubscribed Huffman tree")
+    }
+  }
+  let le : FixedArray[Int32] = FixedArray::make(mb, 0)
+  for i in 1..<mb {
+    le[i] = (le[i - 1] + l[i - 1]) << 1
+  }
+  let co2 = FixedArray::make(1 << mb, 0)
+  let rvb = 15 - mb
+  for i in 0..<s {
+    let cl = cd[i].to_int()
+    if cl != 0 {
+      let sv = (i << 4) | cl
+      let rb = mb - cl
+      let mut v = le[cl - 1] << rb
+      le[cl - 1] = le[cl - 1] + 1
+      let m = v | ((1 << rb) - 1)
+      while v <= m {
+        co2[rev[v] >> rvb] = sv
+        v += 1
+      }
+    }
+  }
+  co2
+}
+
+///|
 /// Recursively get max depth and assign code lengths using implicit array tree
 fn ln_node(
   node_idx : Int32,
@@ -176,9 +233,9 @@ fn h_tree(d : FixedArray[Int32], mb : Int32) -> (FixedArray[Byte], Int32) {
   }
   // Sort by frequency
   nodes.sort_by(fn(a, b) { f_arr[a] - f_arr[b] })
-  // sentinel
+  // sentinel (must exceed any possible merged frequency, including large RLE/periodic blocks)
   s_arr[next_node_idx] = -1
-  f_arr[next_node_idx] = 25001
+  f_arr[next_node_idx] = max_int_val()
   l_arr[next_node_idx] = -1
   r_arr[next_node_idx] = -1
   nodes.push(next_node_idx)
