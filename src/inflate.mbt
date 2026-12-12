@@ -6,14 +6,20 @@ priv struct InflateState {
   mut lbt : Int32 // length bits
   mut dbt : Int32 // distance bits
   mut final_ : Int32 // final block flag
-  mut pos : Int32 // bit position
+  mut pos : Int64 // absolute bit position, including the input prefix
   mut bt : Int32 // byte count (output position)
   i : Int32 // state info (0=streaming, 2=one-shot)
 }
 
 ///|
 fn InflateState::new(i : Int32) -> InflateState {
-  { lm: None, dm: None, lbt: 0, dbt: 0, final_: 0, pos: 0, bt: 0, i, }
+  { lm: None, dm: None, lbt: 0, dbt: 0, final_: 0, pos: 0L, bt: 0, i, }
+}
+
+///|
+/// Byte just after the decoded stream, including padding in the last byte.
+fn InflateState::end_byte(self : InflateState) -> Int32 {
+  ((self.pos + 7L) >> 3).to_int()
 }
 
 ///|
@@ -66,11 +72,8 @@ fn inflt(
   if dat_off < 0 || dat_end < dat_off || dat_end > dat.length() {
     raise fzip_err(InvalidZipData, msg="invalid inflate input range")
   }
-  if dat_end > max_int_val() / 8 {
-    raise fzip_err(
-      InvalidZipData,
-      msg="input exceeds bit-addressable inflate limit",
-    )
+  if max_output_size < 0 {
+    raise fzip_err(InvalidZipData, msg="negative max_output_size")
   }
   let sl = dat_end - dat_off
   // Check input size against configured limit (before any processing)
@@ -97,7 +100,7 @@ fn inflt(
       FixedArray::make(initial_size, b'\x00')
     }
   }
-  let fixed_limit = buf.length()
+  let fixed_limit = buf.length().min(max_output_size)
   // Scale buffer growth headroom based on input size to avoid
   // over-allocation for small data (was hardcoded 131072 = 128KB)
   let grow = if sl < 43690 { // 131072 / 3
@@ -110,14 +113,12 @@ fn inflt(
   } else {
     131072
   }
-  let tbts = dat_end * 8
   let mut final_ = st.final_
   // Initialize 32-bit bit buffer from saved state position
-  let init_pos = st.pos + dat_off * 8
-  let mut bpos = init_pos >> 3 // next byte to load from dat
+  let mut bpos = if st.pos == 0L { dat_off } else { (st.pos >> 3).to_int() }
   let mut bbuf = 0 // accumulated bits (lowest bits = next to consume)
   let mut bcnt = 0 // number of valid bits in bbuf
-  let boff = init_pos & 7
+  let boff = (st.pos & 7L).to_int()
   if boff > 0 && bpos < dat_end {
     bbuf = dat[bpos].to_int() >> boff
     bcnt = 8 - boff
@@ -143,30 +144,36 @@ fn inflt(
         bpos += 1
         bcnt += 8
       }
+      if bcnt < 3 {
+        if no_st != 0 {
+          raise fzip_err(UnexpectedEOF)
+        }
+        break
+      }
       final_ = bbuf & 1
       let btype = (bbuf >> 1) & 3
       bbuf = bbuf >> 3
       bcnt -= 3
       if btype == 0 {
         // Stored block: align to byte boundary, reset bit buffer
-        let cur_pos = bpos * 8 - bcnt
-        let s = shft(cur_pos) + 4
+        // Discard padding, keeping any whole bytes read ahead.
+        let header = bpos - (bcnt >> 3)
         bbuf = 0
-        bcnt = 0
         // Check if we have enough bytes for the stored block header (4 bytes)
-        if s > dat_end {
+        if header > dat_end - 4 {
           if no_st != 0 {
             raise fzip_err(UnexpectedEOF)
           }
           break
         }
+        bcnt = 0
+        let s = header + 4
         let l = dat[s - 4].to_int() | (dat[s - 3].to_int() << 8)
         let nlen = dat[s - 2].to_int() | (dat[s - 1].to_int() << 8)
         if (l ^ nlen) != 0xFFFF {
           raise fzip_err(InvalidZipData, msg="stored block LEN/NLEN mismatch")
         }
-        let t = s + l
-        if t > dat_end {
+        if l > dat_end - s {
           if no_st != 0 {
             raise fzip_err(UnexpectedEOF)
           }
@@ -197,10 +204,8 @@ fn inflt(
           bt
         }
         cksum_bt = bt
-        st.pos = {
-          bpos = t
-          bpos * 8
-        }
+        bpos = s + l
+        st.pos = bpos.to_int64() * 8L
         st.final_ = final_
         continue
       } else if btype == 1 {
@@ -256,7 +261,7 @@ fn inflt(
         }
         let clb = max_val(clt_arr)
         let clbmsk = (1 << clb) - 1
-        let clm = h_map_decode(clt_arr, clb, err_code=InvalidLengthLiteral)
+        let clm = h_map_decode(clt_arr, clb, require_complete=true)
         // Decode the combined length+distance code length tree
         let mut i = 0
         while i < tl {
@@ -329,6 +334,9 @@ fn inflt(
         let dt : FixedArray[Byte] = FixedArray::make(tl - h_lit, b'\x00')
         ldt.blit_to(lt, len=h_lit, src_offset=0, dst_offset=0)
         ldt.blit_to(dt, len=tl - h_lit, src_offset=h_lit, dst_offset=0)
+        if lt[256] == b'\x00' {
+          raise fzip_err(InvalidLengthLiteral, msg="missing end-of-block code")
+        }
         lbt = max_val(lt)
         dbt = max_val(dt)
         lm = Some(h_map_decode(lt, lbt, err_code=InvalidLengthLiteral))
@@ -336,7 +344,7 @@ fn inflt(
       } else {
         raise fzip_err(InvalidBlockType)
       }
-      if bpos * 8 - bcnt > tbts {
+      if bcnt < 0 {
         if no_st != 0 {
           raise fzip_err(UnexpectedEOF)
         }
@@ -354,7 +362,6 @@ fn inflt(
     }
     let lms = (1 << lbt) - 1
     let dms = (1 << dbt) - 1
-    let mut lpos = bpos * 8 - bcnt
     let lm_arr = match lm {
       Some(a) => a
       None => FixedArray::make(0, 0) // should not happen
@@ -365,7 +372,6 @@ fn inflt(
     }
     let mut break_outer = false
     while true {
-      lpos = bpos * 8 - bcnt
       // Fill and lookup length/literal Huffman code
       while bcnt < lbt && bpos < dat_end {
         bbuf = bbuf | (dat[bpos].to_int() << bcnt)
@@ -377,7 +383,7 @@ fn inflt(
       let cbits = c & 15
       bbuf = bbuf >> cbits
       bcnt -= cbits
-      if bpos * 8 - bcnt > tbts {
+      if bcnt < 0 {
         if no_st != 0 {
           raise fzip_err(UnexpectedEOF)
         }
@@ -388,6 +394,12 @@ fn inflt(
         raise fzip_err(InvalidLengthLiteral)
       }
       if sym < 256 {
+        if bt >= max_output_size {
+          raise fzip_err(
+            InvalidZipData,
+            msg="uncompressed size exceeds max_output_size",
+          )
+        }
         if bt >= buf.length() {
           if resize {
             buf = ensure_buf(buf, bt + 1, max_output_size)
@@ -409,7 +421,6 @@ fn inflt(
           }
           cksum_bt = bt
         }
-        lpos = bpos * 8 - bcnt
         lm = None
         break
       } else {
@@ -457,7 +468,7 @@ fn inflt(
           bbuf = bbuf >> b
           bcnt -= b
         }
-        if bpos * 8 - bcnt > tbts {
+        if bcnt < 0 {
           if no_st != 0 {
             raise fzip_err(UnexpectedEOF)
           }
@@ -553,7 +564,7 @@ fn inflt(
       break
     }
     st.lm = lm
-    st.pos = lpos
+    st.pos = bpos.to_int64() * 8L - bcnt.to_int64()
     st.bt = bt
     st.final_ = final_
     if !(lm is None) {
@@ -595,11 +606,12 @@ fn ensure_buf(
         msg="uncompressed size exceeds max_output_size",
       )
     }
-    // Check for integer overflow in doubling calculation
-    let new_size = if bl > 0 && bl < max_size / 2 && bl * 2 > need {
-      bl * 2
+    // Keep geometric growth up to the cap. Growing by only the requested
+    // increment above half the limit repeatedly copies the entire output.
+    let new_size = if bl > max_size - bl {
+      max_size
     } else {
-      need
+      (bl * 2).max(need)
     }
     let nbuf = FixedArray::make(new_size, b'\x00')
     buf.blit_to(nbuf, len=bl, src_offset=0, dst_offset=0)

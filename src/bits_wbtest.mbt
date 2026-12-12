@@ -83,14 +83,12 @@ test "b2 / b4 / b8 - read multi-byte values" {
 ///|
 test "b2 / b4 - rejects negative and overflowing offsets" {
   let d : FixedArray[Byte] = [b'\x01', b'\x02', b'\x03', b'\x04']
-  let r1 : Result[Int32, FzipError] = fzip_result(() => b2(d, -1))
-  assert_true(r1 is Err(_))
-  let r2 : Result[Int32, FzipError] = fzip_result(() => b2(d, 2147483647))
-  assert_true(r2 is Err(_))
-  let r3 : Result[UInt32, FzipError] = fzip_result(() => b4(d, -1))
-  assert_true(r3 is Err(_))
-  let r4 : Result[UInt32, FzipError] = fzip_result(() => b4(d, 2147483647))
-  assert_true(r4 is Err(_))
+  for offset in [-1, 2147483647] {
+    let short = fzip_result(() => b2(d, offset))
+    let word = fzip_result(() => b4(d, offset))
+    assert_true(short is Err(FzipError(code=UnexpectedEOF, ..)))
+    assert_true(word is Err(FzipError(code=UnexpectedEOF, ..)))
+  }
 }
 
 ///|

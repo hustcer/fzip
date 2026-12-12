@@ -36,39 +36,7 @@ fn h_map(cd : FixedArray[Byte], mb : Int32, r : Int32) -> FixedArray[Int32] {
       l[cd[i].to_int() - 1] = l[cd[i].to_int() - 1] + 1
     }
   }
-  // minimum code for each length
-  let le : FixedArray[Int32] = FixedArray::make(mb, 0)
-  for i in 1..<mb {
-    le[i] = (le[i - 1] + l[i - 1]) << 1
-  }
-  let co : FixedArray[Int32] = if r != 0 {
-    let co2 = FixedArray::make(1 << mb, 0)
-    let rvb = 15 - mb
-    for i in 0..<s {
-      if cd[i].to_int() != 0 {
-        let sv = (i << 4) | cd[i].to_int()
-        let rb = mb - cd[i].to_int()
-        let mut v = le[cd[i].to_int() - 1] << rb
-        le[cd[i].to_int() - 1] = le[cd[i].to_int() - 1] + 1
-        let m = v | ((1 << rb) - 1)
-        while v <= m {
-          co2[rev[v] >> rvb] = sv
-          v += 1
-        }
-      }
-    }
-    co2
-  } else {
-    let co2 = FixedArray::make(s, 0)
-    for i in 0..<s {
-      if cd[i].to_int() != 0 {
-        co2[i] = rev[le[cd[i].to_int() - 1]] >> (15 - cd[i].to_int())
-        le[cd[i].to_int() - 1] = le[cd[i].to_int() - 1] + 1
-      }
-    }
-    co2
-  }
-  co
+  build_huffman_map(cd, l, r != 0)
 }
 
 ///|
@@ -79,12 +47,10 @@ fn h_map_decode(
   cd : FixedArray[Byte],
   mb : Int32,
   err_code~ : FzipErrorCode = InvalidLengthLiteral,
+  require_complete~ : Bool = false,
 ) -> FixedArray[Int32] raise FzipError {
   if mb < 0 || mb > 15 {
     raise fzip_err(err_code, msg="invalid Huffman max bit length")
-  }
-  if mb == 0 {
-    return FixedArray::make(1, 0)
   }
   let s = cd.length()
   let l : FixedArray[Int32] = FixedArray::make(mb, 0)
@@ -105,27 +71,49 @@ fn h_map_decode(
       raise fzip_err(err_code, msg="oversubscribed Huffman tree")
     }
   }
-  let le : FixedArray[Int32] = FixedArray::make(mb, 0)
-  for i in 1..<mb {
-    le[i] = (le[i - 1] + l[i - 1]) << 1
+  // Code-length codes must fill the tree. A single 1-bit literal or
+  // distance code and an unused distance alphabet are legal exceptions.
+  if left != 0 && (require_complete || mb > 1) {
+    raise fzip_err(err_code, msg="incomplete Huffman tree")
   }
-  let co2 = FixedArray::make(1 << mb, 0)
-  let rvb = 15 - mb
+  build_huffman_map(cd, l, true)
+}
+
+///|
+/// Build canonical codes from a trusted or validated length histogram.
+fn build_huffman_map(
+  cd : FixedArray[Byte],
+  counts : FixedArray[Int32],
+  decode : Bool,
+) -> FixedArray[Int32] {
+  let mb = counts.length()
+  let s = cd.length()
+  let next_code : FixedArray[Int32] = FixedArray::make(mb, 0)
+  for i in 1..<mb {
+    next_code[i] = (next_code[i - 1] + counts[i - 1]) << 1
+  }
+  let codes = FixedArray::make(if decode { 1 << mb } else { s }, 0)
+  let reverse_shift = 15 - mb
   for i in 0..<s {
-    let cl = cd[i].to_int()
-    if cl != 0 {
-      let sv = (i << 4) | cl
-      let rb = mb - cl
-      let mut v = le[cl - 1] << rb
-      le[cl - 1] = le[cl - 1] + 1
-      let m = v | ((1 << rb) - 1)
-      while v <= m {
-        co2[rev[v] >> rvb] = sv
-        v += 1
+    let width = cd[i].to_int()
+    if width != 0 {
+      let code = next_code[width - 1]
+      next_code[width - 1] += 1
+      if !decode {
+        codes[i] = rev[code] >> (15 - width)
+        continue
+      }
+      let packed_symbol = (i << 4) | width
+      let suffix_bits = mb - width
+      let mut index = code << suffix_bits
+      let last = index | ((1 << suffix_bits) - 1)
+      while index <= last {
+        codes[rev[index] >> reverse_shift] = packed_symbol
+        index += 1
       }
     }
   }
-  co2
+  codes
 }
 
 ///|

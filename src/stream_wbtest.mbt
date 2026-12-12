@@ -84,7 +84,7 @@ test "decompression streams clear buffered chunks on error and recover" {
   let inf_out : Array[FixedArray[Byte]] = []
   inf.ondata = Some(FlateStreamHandler((d, _) => inf_out.push(d)))
   let bad_inf = fzip_result(() => inf.push([b'\xFF', b'\xFF'], final_=true))
-  assert_true(bad_inf is Err(_))
+  assert_true(bad_inf is Err(FzipError(code=InvalidBlockType, ..)))
   inf.push(deflate_sync(payload), final_=true)
   assert_eq(inf_out.length(), 1)
   assert_eq(str_from_u8(inf_out[0]), "recovered")
@@ -93,7 +93,7 @@ test "decompression streams clear buffered chunks on error and recover" {
   let gz_out : Array[FixedArray[Byte]] = []
   gz.ondata = Some(FlateStreamHandler((d, _) => gz_out.push(d)))
   let bad_gz = fzip_result(() => gz.push([b'\x00', b'\x01'], final_=true))
-  assert_true(bad_gz is Err(_))
+  assert_true(bad_gz is Err(FzipError(code=InvalidHeader, ..)))
   gz.push(gzip_sync(payload), final_=true)
   assert_eq(gz_out.length(), 1)
   assert_eq(str_from_u8(gz_out[0]), "recovered")
@@ -102,7 +102,7 @@ test "decompression streams clear buffered chunks on error and recover" {
   let uz_out : Array[FixedArray[Byte]] = []
   uz.ondata = Some(FlateStreamHandler((d, _) => uz_out.push(d)))
   let bad_uz = fzip_result(() => uz.push([b'\x00', b'\x01'], final_=true))
-  assert_true(bad_uz is Err(_))
+  assert_true(bad_uz is Err(FzipError(code=InvalidHeader, ..)))
   uz.push(zlib_sync(payload), final_=true)
   assert_eq(uz_out.length(), 1)
   assert_eq(str_from_u8(uz_out[0]), "recovered")
@@ -111,7 +111,7 @@ test "decompression streams clear buffered chunks on error and recover" {
   let dec_out : Array[FixedArray[Byte]] = []
   dec.ondata = Some(FlateStreamHandler((d, _) => dec_out.push(d)))
   let bad_dec = fzip_result(() => dec.push([b'\xFF'], final_=true))
-  assert_true(bad_dec is Err(_))
+  assert_true(bad_dec is Err(FzipError(code=InvalidBlockType, ..)))
   dec.push(gzip_sync(payload), final_=true)
   assert_eq(dec_out.length(), 1)
   assert_eq(str_from_u8(dec_out[0]), "recovered")
@@ -145,4 +145,15 @@ test "concat_chunks and concat_chunks_checked single-chunk zero-copy fast path" 
     fail("expected InvalidZipData when single chunk exceeds max_input_size")
   }
   assert_true(message.contains("max_input_size"))
+}
+
+///|
+test "single-chunk decompression protects aliased output only" {
+  let input : FixedArray[Byte] = [1, 2, 3]
+  let other = input.copy()
+  let same = concat_chunks_checked([input], 3, out=Some(input))
+  assert_false(physical_equal(same, input))
+  assert_eq(same, input)
+  let distinct = concat_chunks_checked([input], 3, out=Some(other))
+  assert_true(physical_equal(distinct, input))
 }

@@ -865,3 +865,22 @@ test "inflt/dynamic_huffman/hdist_too_large_f_inf_003" {
   }
   assert_eq(code, InvalidDistance)
 }
+
+///|
+test "inflate position includes padding beyond the 256 MiB boundary" {
+  let state = InflateState::new(2)
+  state.pos = 2147483648L
+  assert_eq(state.end_byte(), 268435456)
+  state.pos += 1L
+  assert_eq(state.end_byte(), 268435457)
+}
+
+///|
+test "ensure_buf grows geometrically through the last half of the budget" {
+  let buf = FixedArray::make(64, b'A')
+  for cap in [100, 127, 128, 129] {
+    let grown = ensure_buf(buf, 65, cap)
+    assert_eq(grown.length(), cap.min(128))
+    assert_eq(grown[63], b'A')
+  }
+}

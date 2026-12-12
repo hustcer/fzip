@@ -166,7 +166,7 @@ pub(all) struct UnzlibOptions {
   dictionary : FixedArray[Byte]?
   /// Maximum allowed uncompressed output size.
   max_output_size : Int32
-  /// Maximum allowed compressed input size.
+  /// Maximum allowed size of the complete compressed Zlib stream.
   max_input_size : Int32
   /// Whether to verify the Zlib Adler-32 checksum.
   verify_checksum : Bool

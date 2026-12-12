@@ -388,13 +388,23 @@ test "crc32_bytes - 100KB consistency with crc32" {
 ///|
 test "adler32_bytes - matches adler32 across empty, slices and 100KB" {
   inspect(adler32_bytes(b""), content="16777216")
-  for len in [0, 1, 7, 8, 13, 32, 2655, 5000] {
+  for len in [0, 1, 7, 8, 13, 32, 2654, 2655, 2656, 5000, 100000] {
     let fixed = FixedArray::make(len, b'\x00')
     for i in 0..<len {
       fixed[i] = ((i * 41 + 3) % 251).to_byte()
     }
     let bytes = Bytes::from_array(fixed[:])
-    assert_eq(adler32_bytes(bytes), adler32(fixed))
+    // Compare both specializations with the scalar recurrence, independent
+    // of the shared eight-byte groups and the chunked reduction.
+    let mut a = 1U
+    let mut b = 0U
+    for byte in fixed {
+      a = (a + byte.to_uint()) % 65521U
+      b = (b + a) % 65521U
+    }
+    let expected = footer_adler_to_rfc1950((b << 16) | a)
+    assert_eq(adler32_bytes(bytes), expected)
+    assert_eq(adler32(fixed), expected)
   }
   let fixed = FixedArray::make(40, b'\x00')
   for i in 0..<40 {

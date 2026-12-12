@@ -6,12 +6,10 @@
 pub(all) struct FlateStreamHandler((FixedArray[Byte], Bool) -> Unit)
 
 ///|
-fn call_handler(
-  h : FlateStreamHandler,
-  data : FixedArray[Byte],
-  final_ : Bool,
-) -> Unit {
-  (h.0)(data, final_)
+fn emit_final(handler : FlateStreamHandler?, data : FixedArray[Byte]) -> Unit {
+  if handler is Some(h) {
+    (h.0)(data, true)
+  }
 }
 
 ///|
@@ -51,34 +49,13 @@ pub fn DeflateStream::push(
     self.chunks = []
     let data = concat_chunks(chunks)
     let result = deflate_sync(data, opts=self.o)
-    match self.ondata {
-      Some(h) => call_handler(h, result, true)
-      None => ()
-    }
+    emit_final(self.ondata, result)
   }
 }
 
 ///|
 fn concat_chunks(chunks : Array[FixedArray[Byte]]) -> FixedArray[Byte] {
-  if chunks.length() == 1 {
-    return chunks[0]
-  }
-  let mut total = 0L
-  let max_i = max_int_val().to_int64()
-  for i in 0..<chunks.length() {
-    total += chunks[i].length().to_int64()
-    if total > max_i {
-      abort("fzip.concat_chunks: total chunk size exceeds Int range")
-    }
-  }
-  let data = FixedArray::make(total.to_int(), b'\x00')
-  let mut offset = 0
-  for i in 0..<chunks.length() {
-    let c = chunks[i]
-    c.blit_to(data, len=c.length(), src_offset=0, dst_offset=offset)
-    offset += c.length()
-  }
-  data
+  try! concat_chunks_checked(chunks, max_int_val())
 }
 
 ///|
@@ -87,26 +64,27 @@ fn concat_chunks(chunks : Array[FixedArray[Byte]]) -> FixedArray[Byte] {
 fn concat_chunks_checked(
   chunks : Array[FixedArray[Byte]],
   max_input_size : Int32,
+  out~ : FixedArray[Byte]? = None,
 ) -> FixedArray[Byte] raise FzipError {
   if max_input_size < 0 {
     raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
   }
+  let mut total = 0
+  for chunk in chunks {
+    if chunk.length() > max_input_size - total {
+      raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
+    }
+    total += chunk.length()
+  }
   if chunks.length() == 1 {
     let single = chunks[0]
-    if single.length() > max_input_size {
-      raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
+    // An aliased output could overwrite unread blocks or container checksums.
+    if out is Some(buf) && physical_equal(buf, single) {
+      return single.copy()
     }
     return single
   }
-  let limit = max_input_size.to_int64()
-  let mut total = 0L
-  for i in 0..<chunks.length() {
-    total += chunks[i].length().to_int64()
-    if total > limit {
-      raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
-    }
-  }
-  let data = FixedArray::make(total.to_int(), b'\x00')
+  let data = FixedArray::make(total, b'\x00')
   let mut offset = 0
   for i in 0..<chunks.length() {
     let c = chunks[i]
@@ -151,12 +129,13 @@ pub fn InflateStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
+    let data = concat_chunks_checked(
+      chunks,
+      self.opts.max_input_size,
+      out=self.opts.out,
+    )
     let result = inflate_sync(data, opts=self.opts)
-    match self.ondata {
-      Some(h) => call_handler(h, result, true)
-      None => ()
-    }
+    emit_final(self.ondata, result)
   }
 }
 
@@ -193,10 +172,7 @@ pub fn GzipStream::push(
     self.chunks = []
     let data = concat_chunks(chunks)
     let result = gzip_sync(data, opts=self.opts)
-    match self.ondata {
-      Some(h) => call_handler(h, result, true)
-      None => ()
-    }
+    emit_final(self.ondata, result)
   }
 }
 
@@ -231,12 +207,13 @@ pub fn GunzipStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
+    let data = concat_chunks_checked(
+      chunks,
+      self.opts.max_input_size,
+      out=self.opts.out,
+    )
     let result = gunzip_sync(data, opts=self.opts)
-    match self.ondata {
-      Some(h) => call_handler(h, result, true)
-      None => ()
-    }
+    emit_final(self.ondata, result)
   }
 }
 
@@ -273,10 +250,7 @@ pub fn ZlibStream::push(
     self.chunks = []
     let data = concat_chunks(chunks)
     let result = zlib_sync(data, opts=self.opts)
-    match self.ondata {
-      Some(h) => call_handler(h, result, true)
-      None => ()
-    }
+    emit_final(self.ondata, result)
   }
 }
 
@@ -311,12 +285,13 @@ pub fn UnzlibStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
+    let data = concat_chunks_checked(
+      chunks,
+      self.opts.max_input_size,
+      out=self.opts.out,
+    )
     let result = unzlib_sync(data, opts=self.opts)
-    match self.ondata {
-      Some(h) => call_handler(h, result, true)
-      None => ()
-    }
+    emit_final(self.ondata, result)
   }
 }
 
@@ -351,11 +326,12 @@ pub fn DecompressStream::push(
   if final_ {
     let chunks = self.chunks
     self.chunks = []
-    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
+    let data = concat_chunks_checked(
+      chunks,
+      self.opts.max_input_size,
+      out=self.opts.out,
+    )
     let result = decompress_sync(data, opts=self.opts)
-    match self.ondata {
-      Some(h) => call_handler(h, result, true)
-      None => ()
-    }
+    emit_final(self.ondata, result)
   }
 }

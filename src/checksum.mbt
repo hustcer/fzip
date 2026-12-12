@@ -13,189 +13,99 @@ let crct : FixedArray[UInt32] = {
 }
 
 ///|
-/// Slice-by-4 CRC-32 table 1 (one extra CRC step from crct)
-let crct1 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
+/// Advance each entry by one zero byte to build the next Slice-by-16 table.
+fn next_crc_table(previous : FixedArray[UInt32]) -> FixedArray[UInt32] {
+  FixedArray::makei(256, i => {
+    let c = previous[i]
+    crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
+  })
 }
 
 ///|
-/// Slice-by-4 CRC-32 table 2 (two extra CRC steps from crct)
-let crct2 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct1[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
+let crct1 : FixedArray[UInt32] = next_crc_table(crct)
+
+///|
+let crct2 : FixedArray[UInt32] = next_crc_table(crct1)
+
+///|
+let crct3 : FixedArray[UInt32] = next_crc_table(crct2)
+
+///|
+let crct4 : FixedArray[UInt32] = next_crc_table(crct3)
+
+///|
+let crct5 : FixedArray[UInt32] = next_crc_table(crct4)
+
+///|
+let crct6 : FixedArray[UInt32] = next_crc_table(crct5)
+
+///|
+let crct7 : FixedArray[UInt32] = next_crc_table(crct6)
+
+///|
+let crct8 : FixedArray[UInt32] = next_crc_table(crct7)
+
+///|
+let crct9 : FixedArray[UInt32] = next_crc_table(crct8)
+
+///|
+let crct10 : FixedArray[UInt32] = next_crc_table(crct9)
+
+///|
+let crct11 : FixedArray[UInt32] = next_crc_table(crct10)
+
+///|
+let crct12 : FixedArray[UInt32] = next_crc_table(crct11)
+
+///|
+let crct13 : FixedArray[UInt32] = next_crc_table(crct12)
+
+///|
+let crct14 : FixedArray[UInt32] = next_crc_table(crct13)
+
+///|
+let crct15 : FixedArray[UInt32] = next_crc_table(crct14)
+
+///|
+/// Static dispatch keeps both checksum loops specialized for each input type.
+priv trait ChecksumInput {
+  fn byte_at(Self, Int32) -> Byte
 }
 
 ///|
-/// Slice-by-4 CRC-32 table 3 (three extra CRC steps from crct)
-let crct3 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct2[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
+impl ChecksumInput for FixedArray[Byte] with fn byte_at(self, i) {
+  self[i]
 }
 
 ///|
-/// Slice-by-8 CRC-32 table 4 (four extra CRC steps from crct)
-let crct4 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct3[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-/// Slice-by-8 CRC-32 table 5 (five extra CRC steps from crct)
-let crct5 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct4[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-/// Slice-by-8 CRC-32 table 6 (six extra CRC steps from crct)
-let crct6 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct5[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-/// Slice-by-8 CRC-32 table 7 (seven extra CRC steps from crct)
-let crct7 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct6[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-/// Slice-by-16 CRC-32 tables 8..15 (each adds one more CRC step).
-/// Extending the slice-by-8 ladder to 16 bytes/iteration halves the loop trip
-/// count for large buffers.
-let crct8 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct7[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-let crct9 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct8[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-let crct10 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct9[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-let crct11 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct10[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-let crct12 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct11[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-let crct13 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct12[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-let crct14 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct13[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
-}
-
-///|
-let crct15 : FixedArray[UInt32] = {
-  let t : FixedArray[UInt32] = FixedArray::make(256, 0U)
-  for i in 0..<256 {
-    let c = crct14[i]
-    t[i] = crct[(c & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-  }
-  t
+impl ChecksumInput for Bytes with fn byte_at(self, i) {
+  self[i]
 }
 
 ///|
 /// Update an internal CRC-32 state over a byte range using Slice-by-16,
 /// falling back to Slice-by-8 then a byte loop for the tail.
-fn crc32_update_range(
+fn[T : ChecksumInput] crc32_update_range(
   crc : UInt32,
-  data : FixedArray[Byte],
+  data : T,
   offset : Int32,
   len : Int32,
 ) -> UInt32 {
   let end = offset + len
   let mut c = crc
   let mut i = offset
-  while i + 15 < end {
+  while i <= end - 16 {
     c = c ^
       (
-        data[i].to_uint() |
-        (data[i + 1].to_uint() << 8) |
-        (data[i + 2].to_uint() << 16) |
-        (data[i + 3].to_uint() << 24)
+        data.byte_at(i).to_uint() |
+        (data.byte_at(i + 1).to_uint() << 8) |
+        (data.byte_at(i + 2).to_uint() << 16) |
+        (data.byte_at(i + 3).to_uint() << 24)
       )
-    let d = data[i + 4].to_uint() |
-      (data[i + 5].to_uint() << 8) |
-      (data[i + 6].to_uint() << 16) |
-      (data[i + 7].to_uint() << 24)
+    let d = data.byte_at(i + 4).to_uint() |
+      (data.byte_at(i + 5).to_uint() << 8) |
+      (data.byte_at(i + 6).to_uint() << 16) |
+      (data.byte_at(i + 7).to_uint() << 24)
     c = crct15[(c & 0xFFU).reinterpret_as_int()] ^
       crct14[((c >> 8) & 0xFFU).reinterpret_as_int()] ^
       crct13[((c >> 16) & 0xFFU).reinterpret_as_int()] ^
@@ -204,98 +114,37 @@ fn crc32_update_range(
       crct10[((d >> 8) & 0xFFU).reinterpret_as_int()] ^
       crct9[((d >> 16) & 0xFFU).reinterpret_as_int()] ^
       crct8[(d >> 24).reinterpret_as_int()] ^
-      crct7[data[i + 8].to_int()] ^
-      crct6[data[i + 9].to_int()] ^
-      crct5[data[i + 10].to_int()] ^
-      crct4[data[i + 11].to_int()] ^
-      crct3[data[i + 12].to_int()] ^
-      crct2[data[i + 13].to_int()] ^
-      crct1[data[i + 14].to_int()] ^
-      crct[data[i + 15].to_int()]
+      crct7[data.byte_at(i + 8).to_int()] ^
+      crct6[data.byte_at(i + 9).to_int()] ^
+      crct5[data.byte_at(i + 10).to_int()] ^
+      crct4[data.byte_at(i + 11).to_int()] ^
+      crct3[data.byte_at(i + 12).to_int()] ^
+      crct2[data.byte_at(i + 13).to_int()] ^
+      crct1[data.byte_at(i + 14).to_int()] ^
+      crct[data.byte_at(i + 15).to_int()]
     i += 16
   }
-  while i + 7 < end {
+  while i <= end - 8 {
     c = c ^
       (
-        data[i].to_uint() |
-        (data[i + 1].to_uint() << 8) |
-        (data[i + 2].to_uint() << 16) |
-        (data[i + 3].to_uint() << 24)
+        data.byte_at(i).to_uint() |
+        (data.byte_at(i + 1).to_uint() << 8) |
+        (data.byte_at(i + 2).to_uint() << 16) |
+        (data.byte_at(i + 3).to_uint() << 24)
       )
     c = crct7[(c & 0xFFU).reinterpret_as_int()] ^
       crct6[((c >> 8) & 0xFFU).reinterpret_as_int()] ^
       crct5[((c >> 16) & 0xFFU).reinterpret_as_int()] ^
       crct4[(c >> 24).reinterpret_as_int()] ^
-      crct3[data[i + 4].to_int()] ^
-      crct2[data[i + 5].to_int()] ^
-      crct1[data[i + 6].to_int()] ^
-      crct[data[i + 7].to_int()]
+      crct3[data.byte_at(i + 4).to_int()] ^
+      crct2[data.byte_at(i + 5).to_int()] ^
+      crct1[data.byte_at(i + 6).to_int()] ^
+      crct[data.byte_at(i + 7).to_int()]
     i += 8
   }
   while i < end {
-    c = crct[((c ^ data[i].to_uint()) & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
-    i += 1
-  }
-  c
-}
-
-///|
-/// Update an internal CRC-32 state over an immutable `BytesView` using
-/// Slice-by-16, falling back to Slice-by-8 then a byte loop for the tail.
-fn crc32_update_bytes_view(crc : UInt32, data : BytesView) -> UInt32 {
-  let end = data.length()
-  let mut c = crc
-  let mut i = 0
-  while i + 15 < end {
-    c = c ^
-      (
-        data[i].to_uint() |
-        (data[i + 1].to_uint() << 8) |
-        (data[i + 2].to_uint() << 16) |
-        (data[i + 3].to_uint() << 24)
-      )
-    let d = data[i + 4].to_uint() |
-      (data[i + 5].to_uint() << 8) |
-      (data[i + 6].to_uint() << 16) |
-      (data[i + 7].to_uint() << 24)
-    c = crct15[(c & 0xFFU).reinterpret_as_int()] ^
-      crct14[((c >> 8) & 0xFFU).reinterpret_as_int()] ^
-      crct13[((c >> 16) & 0xFFU).reinterpret_as_int()] ^
-      crct12[(c >> 24).reinterpret_as_int()] ^
-      crct11[(d & 0xFFU).reinterpret_as_int()] ^
-      crct10[((d >> 8) & 0xFFU).reinterpret_as_int()] ^
-      crct9[((d >> 16) & 0xFFU).reinterpret_as_int()] ^
-      crct8[(d >> 24).reinterpret_as_int()] ^
-      crct7[data[i + 8].to_int()] ^
-      crct6[data[i + 9].to_int()] ^
-      crct5[data[i + 10].to_int()] ^
-      crct4[data[i + 11].to_int()] ^
-      crct3[data[i + 12].to_int()] ^
-      crct2[data[i + 13].to_int()] ^
-      crct1[data[i + 14].to_int()] ^
-      crct[data[i + 15].to_int()]
-    i += 16
-  }
-  while i + 7 < end {
-    c = c ^
-      (
-        data[i].to_uint() |
-        (data[i + 1].to_uint() << 8) |
-        (data[i + 2].to_uint() << 16) |
-        (data[i + 3].to_uint() << 24)
-      )
-    c = crct7[(c & 0xFFU).reinterpret_as_int()] ^
-      crct6[((c >> 8) & 0xFFU).reinterpret_as_int()] ^
-      crct5[((c >> 16) & 0xFFU).reinterpret_as_int()] ^
-      crct4[(c >> 24).reinterpret_as_int()] ^
-      crct3[data[i + 4].to_int()] ^
-      crct2[data[i + 5].to_int()] ^
-      crct1[data[i + 6].to_int()] ^
-      crct[data[i + 7].to_int()]
-    i += 8
-  }
-  while i < end {
-    c = crct[((c ^ data[i].to_uint()) & 0xFFU).reinterpret_as_int()] ^ (c >> 8)
+    c = crct[((c ^ data.byte_at(i).to_uint()) & 0xFFU).reinterpret_as_int()] ^
+      (c >> 8)
     i += 1
   }
   c
@@ -316,8 +165,21 @@ pub fn crc32(data : FixedArray[Byte]) -> UInt32 {
 ///
 /// The returned value uses the standard reflected CRC-32 polynomial
 /// `0xEDB88320`, matching the checksum stored in GZIP and ZIP records.
+///
+/// ```mbt check
+/// test {
+///   let bytes = b"_123456789_"
+///   assert_eq(@fzip.crc32_bytes(bytes[1:10]), 0xCBF43926U)
+/// }
+/// ```
 pub fn crc32_bytes(data : BytesView) -> UInt32 {
-  crc32_update_bytes_view(0xFFFFFFFFU, data) ^ 0xFFFFFFFFU
+  crc32_update_range(
+    0xFFFFFFFFU,
+    data.data(),
+    data.start_offset(),
+    data.length(),
+  ) ^
+  0xFFFFFFFFU
 }
 
 ///|
@@ -355,11 +217,11 @@ fn CRC32State::digest(self : CRC32State) -> UInt32 {
 }
 
 ///|
-/// Update an internal Adler-32 `(a, b)` state over a byte range in `FixedArray[Byte]`.
-fn adler32_update_range(
+/// Update an internal Adler-32 `(a, b)` state over a byte range.
+fn[T : ChecksumInput] adler32_update_range(
   a : UInt32,
   b : UInt32,
-  data : FixedArray[Byte],
+  data : T,
   offset : Int32,
   len : Int32,
 ) -> (UInt32, UInt32) {
@@ -368,36 +230,50 @@ fn adler32_update_range(
   let end = offset + len
   let mut i = offset
   while i < end {
-    let e = if i + 2655 < end { i + 2655 } else { end }
-    while i + 7 < e {
-      let b0 = data[i].to_uint()
-      let b1 = data[i + 1].to_uint()
-      let b2 = data[i + 2].to_uint()
-      let b3 = data[i + 3].to_uint()
-      let b4 = data[i + 4].to_uint()
-      let b5 = data[i + 5].to_uint()
-      let b6 = data[i + 6].to_uint()
-      let b7 = data[i + 7].to_uint()
-      n = n + b0
-      m = m + n
-      n = n + b1
-      m = m + n
-      n = n + b2
-      m = m + n
-      n = n + b3
-      m = m + n
-      n = n + b4
-      m = m + n
-      n = n + b5
-      m = m + n
-      n = n + b6
-      m = m + n
-      n = n + b7
-      m = m + n
+    let e = if i < end - 2655 { i + 2655 } else { end }
+    // Each byte in an eight-byte group contributes to the running sum
+    // for the remaining positions in that group. Apply the weights once
+    // per chunk, keeping the eight accumulators independent.
+    let mut prefix = 0U
+    let mut s0 = 0U
+    let mut s1 = 0U
+    let mut s2 = 0U
+    let mut s3 = 0U
+    let mut s4 = 0U
+    let mut s5 = 0U
+    let mut s6 = 0U
+    let mut s7 = 0U
+    while i <= e - 8 {
+      let b0 = data.byte_at(i).to_uint()
+      let b1 = data.byte_at(i + 1).to_uint()
+      let b2 = data.byte_at(i + 2).to_uint()
+      let b3 = data.byte_at(i + 3).to_uint()
+      let b4 = data.byte_at(i + 4).to_uint()
+      let b5 = data.byte_at(i + 5).to_uint()
+      let b6 = data.byte_at(i + 6).to_uint()
+      let b7 = data.byte_at(i + 7).to_uint()
+      prefix += n
+      s0 += b0
+      s1 += b1
+      s2 += b2
+      s3 += b3
+      s4 += b4
+      s5 += b5
+      s6 += b6
+      s7 += b7
+      n += b0 + b1 + b2 + b3 + b4 + b5 + b6 + b7
       i += 8
     }
+    m += 8U * (prefix + s0) +
+      7U * s1 +
+      6U * s2 +
+      5U * s3 +
+      4U * s4 +
+      3U * s5 +
+      2U * s6 +
+      s7
     while i < e {
-      n = n + data[i].to_uint()
+      n = n + data.byte_at(i).to_uint()
       m = m + n
       i += 1
     }
@@ -431,48 +307,20 @@ pub fn adler32(data : FixedArray[Byte]) -> UInt32 {
 ///
 /// The returned `UInt32` uses fzip's little-endian footer representation, so it
 /// matches the value read from Zlib streams by fzip's byte readers.
+///
+/// ```mbt check
+/// test {
+///   assert_eq(@fzip.adler32_bytes(b"123456789"), 0xDE011E09U)
+/// }
+/// ```
 pub fn adler32_bytes(data : BytesView) -> UInt32 {
-  let mut a : UInt32 = 1U
-  let mut b : UInt32 = 0U
-  let l = data.length()
-  let mut i = 0
-  while i < l {
-    let e = if i + 2655 < l { i + 2655 } else { l }
-    while i + 7 < e {
-      let b0 = data[i].to_uint()
-      let b1 = data[i + 1].to_uint()
-      let b2 = data[i + 2].to_uint()
-      let b3 = data[i + 3].to_uint()
-      let b4 = data[i + 4].to_uint()
-      let b5 = data[i + 5].to_uint()
-      let b6 = data[i + 6].to_uint()
-      let b7 = data[i + 7].to_uint()
-      a = a + b0
-      b = b + a
-      a = a + b1
-      b = b + a
-      a = a + b2
-      b = b + a
-      a = a + b3
-      b = b + a
-      a = a + b4
-      b = b + a
-      a = a + b5
-      b = b + a
-      a = a + b6
-      b = b + a
-      a = a + b7
-      b = b + a
-      i += 8
-    }
-    while i < e {
-      a = a + data[i].to_uint()
-      b = b + a
-      i += 1
-    }
-    a = (a & 65535U) + 15U * (a >> 16)
-    b = (b & 65535U) + 15U * (b >> 16)
-  }
+  let (a, b) = adler32_update_range(
+    1U,
+    0U,
+    data.data(),
+    data.start_offset(),
+    data.length(),
+  )
   adler32_finalize(a, b)
 }
 

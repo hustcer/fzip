@@ -69,22 +69,21 @@ let periodic_dynamic_block_limit : Int32 = 4096
 let periodic_non_overlap_distance : Int32 = 258
 
 ///|
-/// Write a stored (uncompressed) block
-/// Returns new bit position
+/// Write LEN, NLEN and the payload after the byte-aligned stored block
+/// header. The cursor and return value are byte offsets.
 fn wfblk(
   out : FixedArray[Byte],
-  pos : Int32,
+  o : Int32,
   dat : FixedArray[Byte],
   dat_start : Int32,
   dat_len : Int32,
 ) -> Int32 {
-  let o = shft(pos + 2)
   out[o] = (dat_len & 255).to_byte()
   out[o + 1] = (dat_len >> 8).to_byte()
   out[o + 2] = (out[o].to_int() ^ 255).to_byte()
   out[o + 3] = (out[o + 1].to_int() ^ 255).to_byte()
   dat.blit_to(out, len=dat_len, src_offset=dat_start, dst_offset=o + 4)
-  (o + 4 + dat_len) * 8
+  o + 4 + dat_len
 }
 
 ///|
@@ -127,6 +126,13 @@ fn write_syms(
 }
 
 ///|
+/// A stored block has a 16-bit LEN. Check it before converting bytes to bits
+/// since RLE and periodic inputs can span hundreds of MiB in a single block.
+fn can_store_block(start : Int32, len : Int32, compressed_bits : Int32) -> Bool {
+  start >= 0 && len >= 0 && len <= 65535 && (len + 5) * 8 <= compressed_bits
+}
+
+///|
 /// Write a compressed block
 fn wblk(
   dat : FixedArray[Byte],
@@ -145,11 +151,10 @@ fn wblk(
   wbits(out, p, final_)
   p += 1
   lf[256] = lf[256] + 1
+  let ftlen = clen(lf, flt) + clen(df, fdt) + eb
   if bl <= small_fixed_block_threshold {
-    let flen = (bl + 5) << 3
-    let ftlen = clen(lf, flt) + clen(df, fdt) + eb
-    if bs >= 0 && flen <= ftlen {
-      return wfblk(out, p, dat, bs, bl)
+    if can_store_block(bs, bl, ftlen) {
+      return wfblk(out, shft(p + 2), dat, bs, bl) * 8
     }
     wbits(out, p, 1) // fixed
     p += 2
@@ -180,8 +185,6 @@ fn wblk(
       break
     }
   }
-  let flen = (bl + 5) << 3
-  let ftlen = clen(lf, flt) + clen(df, fdt) + eb
   let dtlen = clen(lf, dlt) +
     clen(df, ddt) +
     eb +
@@ -191,8 +194,8 @@ fn wblk(
     2 * lcfreq[16] +
     3 * lcfreq[17] +
     7 * lcfreq[18]
-  if bs >= 0 && flen <= ftlen && flen <= dtlen {
-    return wfblk(out, p, dat, bs, bl)
+  if can_store_block(bs, bl, ftlen.min(dtlen)) {
+    return wfblk(out, shft(p + 2), dat, bs, bl) * 8
   }
   if dtlen < ftlen {
     wbits(out, p, 2) // dynamic
@@ -1050,20 +1053,27 @@ fn dflt(
         None => ()
       }
     }
-    let mut i2 = if st.w != 0 { st.w } else { 0 }
-    for ;; {
-      let len = (s - i2).min(65535)
-      let end = i2 + len
-      if end == s {
-        o[w_start + pos / 8] = lst.to_byte()
-      }
-      pos = wfblk(o, pos + w_start * 8 + 1, dat, i2, len) - w_start * 8
-      if end == s {
-        break
-      }
-      i2 = end
+    // Stored blocks end on byte boundaries. Keep the full output cursor
+    // in bytes so a 256 MiB stream never overflows a signed bit counter.
+    let mut start = cksum_off
+    let mut cursor = w_start
+    if pos != 0 {
+      o[cursor] = (st.r >> 3).to_byte()
     }
-    st.i = s
+    for ;; {
+      let len = (s - start).min(65535)
+      let end = start + len
+      if end == s {
+        o[cursor] = (o[cursor].to_int() | (lst << pos)).to_byte()
+      }
+      cursor = wfblk(o, cursor + shft(pos + 3), dat, start, len)
+      if end == s {
+        st.i = s
+        return (o, cursor + post)
+      }
+      start = end
+      pos = 0
+    }
   }
   (o, pre + shft(pos) + post)
 }
