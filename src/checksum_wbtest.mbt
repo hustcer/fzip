@@ -337,6 +337,76 @@ test "adler32 unroll - exactly 8 bytes" {
 }
 
 ///|
+test "crc32_bytes - empty and known vectors" {
+  inspect(crc32_bytes(b""), content="0")
+  inspect(crc32_bytes(b"a"), content="3904355907")
+  inspect(crc32_bytes(b"abc"), content="891568578")
+  inspect(crc32_bytes(b"123456789"), content="3421780262")
+}
+
+///|
+test "crc32_bytes - matches crc32 across slice-by-16, slice-by-8 and tail lengths" {
+  for len in [0, 1, 3, 7, 8, 9, 15, 16, 17, 23, 24, 31, 32, 33, 64, 256, 1025] {
+    let fixed = FixedArray::make(len, b'\x00')
+    for i in 0..<len {
+      fixed[i] = ((i * 37 + 13) & 255).to_byte()
+    }
+    let bytes = Bytes::from_array(fixed[:])
+    assert_eq(crc32_bytes(bytes), crc32(fixed))
+  }
+}
+
+///|
+test "crc32_bytes - supports non-zero offset BytesView slices" {
+  let fixed = FixedArray::make(64, b'\x00')
+  for i in 0..<64 {
+    fixed[i] = ((i * 29 + 5) & 255).to_byte()
+  }
+  let bytes = Bytes::from_array(fixed[:])
+  assert_eq(crc32_bytes(bytes[7:7]), 0U)
+  for pair in [(0, 1), (3, 10), (5, 29), (1, 50), (16, 64)] {
+    let (start, end) = pair
+    let st = CRC32State::new()
+    st.push_range(fixed, start, end - start)
+    assert_eq(crc32_bytes(bytes[start:end]), st.digest())
+  }
+}
+
+///|
+test "crc32_bytes - 100KB consistency with crc32" {
+  let size = 100000
+  let fixed = FixedArray::make(size, b'\x00')
+  let mut seed = 13579
+  for i in 0..<size {
+    seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF
+    fixed[i] = (seed % 256).to_byte()
+  }
+  let bytes = Bytes::from_array(fixed[:])
+  assert_eq(crc32_bytes(bytes), crc32(fixed))
+}
+
+///|
+test "adler32_bytes - matches adler32 across empty, slices and 100KB" {
+  inspect(adler32_bytes(b""), content="16777216")
+  for len in [0, 1, 7, 8, 13, 32, 2655, 5000] {
+    let fixed = FixedArray::make(len, b'\x00')
+    for i in 0..<len {
+      fixed[i] = ((i * 41 + 3) % 251).to_byte()
+    }
+    let bytes = Bytes::from_array(fixed[:])
+    assert_eq(adler32_bytes(bytes), adler32(fixed))
+  }
+  let fixed = FixedArray::make(40, b'\x00')
+  for i in 0..<40 {
+    fixed[i] = ((i * 19 + 7) & 255).to_byte()
+  }
+  let bytes = Bytes::from_array(fixed[:])
+  let st = AdlerState::new()
+  st.push_range(fixed, 5, 24)
+  assert_eq(adler32_bytes(bytes[5:29]), st.digest())
+}
+
+///|
 test "adler32 unroll - 13 bytes (8 + 5 remainder)" {
   // 13 bytes: one unrolled iteration + 5 byte-by-byte remainder
   let data = FixedArray::make(13, b'\x00')
