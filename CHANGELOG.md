@@ -2,6 +2,32 @@
 
 All notable changes to this project will be documented in this file.
 
+## v0.10.0 - 2026-12-12
+
+### Added
+
+- `crc32_bytes(data : BytesView)` and `adler32_bytes(data : BytesView)` provide zero-copy checksum helpers for immutable `Bytes` / `BytesView` slices, reusing the Slice-by-16 CRC-32 tables and 8x-unrolled Adler-32 implementation without intermediate `FixedArray[Byte]` copies.
+
+### Performance
+
+- **Tighter RLE & periodic DEFLATE output buffers**: Avoid preallocating an unused output buffer before the RLE/periodic fast paths in `dflt()`, and size `dflt_rle_block` / `dflt_periodic_block` buffers to their compressed upper bound for inputs over 4 KiB (~98.4% peak output allocation reduction). Native `--release` benchmarks: 1 MiB RLE **559.05 µs -> 374.25 µs (1.49x faster)**, 4 MiB RLE **2.23 ms -> 1.48 ms (1.51x faster)**.
+- **4x-unrolled `is_periodic()` & bit-shift bit writers**: Unroll `is_periodic()` 4x for faster periodic-input detection (4 MiB periodic DEFLATE **2.79 ms -> 1.97 ms, 1.42x faster**), and replace signed `/ 8` divisions with `>> 3` bit shifts in `shft()`, `wbits()`, and `wbits16()`.
+- **ASCII fast path in `str_to_u8()`**: Optimistically allocate exact length for pure-ASCII strings and skip the trailing `trim_buf()` copy (64 KiB ASCII **59.49 µs -> 43.04 µs, 1.38x faster**).
+- **Inline ZIP CRC-32 & single-chunk zero-copy streams**: Pass `crc_state` directly into `inflt()` during `unzip_sync(..., verify_checksum=true)` to compute CRC-32 inline per block, and return single-chunk stream buffers directly in `concat_chunks` / `concat_chunks_checked` without copying.
+
+### Fixed
+
+- **DEFLATE & Huffman hardening**: Reject illegal fixed-Huffman length/distance symbols (`286–287`, `30–31`), oversubscribed or unassigned dynamic code-length trees, stored-block `LEN`/`NLEN` mismatches, invalid `dat_off`/`dat_end` ranges, and empty inputs in `inflate_sync([])` (`UnexpectedEOF`); use subtraction-form overflow-safe output bounds checks in `inflt()`; clamp out-of-range `level`/`mem` options in `deflate_sync` and `zip_sync`; remove the legacy `25001` frequency sentinel cap in `h_tree()`.
+- **GZIP & Zlib framing validation**: Cap initial `gunzip_sync` buffer allocation on crafted huge `ISIZE` values, truncate GZIP `FNAME` headers before any embedded NUL byte, write GZIP/Zlib 32-bit fields with fixed-width `w4()`, and reject empty DEFLATE payloads or trailing garbage bytes before the Adler-32 footer in `unzlib_sync`.
+- **Streaming error recovery & limits**: Clear buffered chunks before raising errors in `InflateStream`, `GunzipStream`, `UnzlibStream`, and `DecompressStream`, and enforce `max_input_size` before merging chunks.
+- **ZIP64, bit-helper, and UTF-8 bounds**: Guard negative and out-of-bounds ranges with overflow-safe subtraction checks in `read_zip64_entry_extra()`, `b2()`, `b4()`, and `fa_set()`; handle empty arrays in `max_val()`; emit `U+FFFD` for lone surrogates in `str_to_u8()` without corrupting adjacent characters; reject out-of-bounds `offset`/`len` in `str_from_u8()`.
+
+### Changed
+
+- Deduplicate `AdlerState` and `adler32` / `adler32_bytes` internals in `src/checksum.mbt`.
+- Clarify `ZipEntryOptions.mtime` documentation as a raw 4-byte MS-DOS modification time/date value (low 16 bits = DOS time, high 16 bits = DOS date).
+- Remove obsolete Brotli entries from `.gitignore`.
+
 ## v0.9.0 - 2026-12-03
 
 ### Added

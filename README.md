@@ -29,11 +29,11 @@ The benchmark report includes timings and compression ratios, along with the pla
 moon add hustcer/fzip
 ```
 
-To pin version `0.9.0`, add this dependency to your `moon.mod`.
+To pin version `0.10.0`, add this dependency to your `moon.mod`.
 
 ```moonbit
 import {
-  "hustcer/fzip@0.9.0",
+  "hustcer/fzip@0.10.0",
 }
 ```
 
