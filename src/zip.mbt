@@ -1441,6 +1441,11 @@ pub fn unzip_sync(
       // Reject if uncompressed size > 1000x compressed size
       validate_zip_compression_ratio(sc, su)
       let out = FixedArray::make(su, b'\x00')
+      let crc_st : CRC32State? = if opts.verify_checksum {
+        Some(CRC32State::new())
+      } else {
+        None
+      }
       let (buf, len) = inflt(
         data,
         InflateState::new(2),
@@ -1450,12 +1455,14 @@ pub fn unzip_sync(
         default_max_output_size,
         dat_off=b_off,
         dat_end=b_off + sc,
+        crc_state=crc_st,
       )
       if len != su {
         raise fzip_err(InvalidZipData, msg="inflated ZIP entry size mismatch")
       }
-      if opts.verify_checksum {
-        validate_zip_crc(crc32(buf), header.crc)
+      match crc_st {
+        Some(cs) => validate_zip_crc(cs.digest(), header.crc)
+        None => ()
       }
       files.push((header.name, buf))
     } else {
