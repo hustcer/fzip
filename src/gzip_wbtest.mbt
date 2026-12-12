@@ -366,3 +366,16 @@ test "gunzip - legitimate high-ratio single-member stream grows smoothly" {
   assert_eq(decompressed[0], b'A')
   assert_eq(decompressed[size - 1], b'A')
 }
+
+///|
+test "gzip - filename with embedded NUL truncates cleanly before header terminator" {
+  let data : FixedArray[Byte] = [b'O', b'K', b'!']
+  let compressed = gzip_sync(data, opts={
+    ..GzipOptions::default(),
+    filename: "abc\u{0000}def",
+  })
+  // FNAME is truncated to "abc" + NUL (10 + 4 = 14 bytes before DEFLATE payload)
+  assert_eq(gzs(compressed), 14)
+  let decompressed = gunzip_sync(compressed)
+  assert_eq(decompressed, data)
+}

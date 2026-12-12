@@ -132,7 +132,7 @@ pub fn zlib_sync(
     adler_state=Some(a),
   )
   zlh(d, opts)
-  wbytes(d, len - 4, a.digest().reinterpret_as_int())
+  w4(d, len - 4, a.digest())
   trim_buf(d, len)
 }
 

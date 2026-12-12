@@ -32,7 +32,7 @@ fn wbits16(d : FixedArray[Byte], p : Int32, v : Int32) -> Unit {
 ///|
 /// Read 2 bytes (little-endian) from data at offset b
 fn b2(d : FixedArray[Byte], b : Int32) -> Int32 raise FzipError {
-  if b + 1 >= d.length() {
+  if b < 0 || b > d.length() - 2 {
     raise fzip_err(UnexpectedEOF, msg="not enough bytes for b2")
   }
   d[b].to_int() | (d[b + 1].to_int() << 8)
@@ -41,25 +41,13 @@ fn b2(d : FixedArray[Byte], b : Int32) -> Int32 raise FzipError {
 ///|
 /// Read 4 bytes (little-endian unsigned) from data at offset b
 fn b4(d : FixedArray[Byte], b : Int32) -> UInt32 raise FzipError {
-  if b + 3 >= d.length() {
+  if b < 0 || b > d.length() - 4 {
     raise fzip_err(UnexpectedEOF, msg="not enough bytes for b4")
   }
   (d[b].to_int() |
   (d[b + 1].to_int() << 8) |
   (d[b + 2].to_int() << 16) |
   (d[b + 3].to_int() << 24)).reinterpret_as_uint()
-}
-
-///|
-/// Write bytes (little-endian) to data at offset b
-fn wbytes(d : FixedArray[Byte], b : Int32, v : Int32) -> Unit {
-  let mut v = v.reinterpret_as_uint()
-  let mut b = b
-  while v > 0U {
-    d[b] = v.to_byte()
-    v = v >> 8
-    b += 1
-  }
 }
 
 ///|
@@ -115,6 +103,9 @@ fn fa_set(
   src : FixedArray[Byte],
   offset~ : Int32 = 0,
 ) -> Unit {
+  if offset < 0 || offset >= dst.length() {
+    return
+  }
   let len = if src.length() > dst.length() - offset {
     dst.length() - offset
   } else {
@@ -128,6 +119,9 @@ fn fa_set(
 ///|
 /// Find max value in FixedArray
 fn max_val(a : FixedArray[Byte]) -> Int32 {
+  if a.length() == 0 {
+    return 0
+  }
   a.fold(init=a[0].to_int(), fn(m, b) {
     let v = b.to_int()
     if v > m {

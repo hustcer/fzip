@@ -1,4 +1,15 @@
 ///|
+/// Effective RFC 1952 FNAME byte length (stops before any embedded NUL so the
+/// zero-terminated header cannot be prematurely closed).
+fn gzip_fname_len(filename : String) -> Int32 {
+  let mut n = 0
+  while n < filename.length() && (filename[n].to_int() & 0xFF) != 0 {
+    n += 1
+  }
+  n
+}
+
+///|
 /// Write GZIP header
 fn gzh(c : FixedArray[Byte], o : GzipOptions) -> Unit {
   c[0] = b'\x1F' // magic 1
@@ -13,16 +24,14 @@ fn gzh(c : FixedArray[Byte], o : GzipOptions) -> Unit {
   }
   c[8] = xfl
   c[9] = b'\x03' // OS = Unix
-  if o.mtime != 0 {
-    wbytes(c, 4, o.mtime)
-  }
-  if o.filename.length() > 0 {
+  w4(c, 4, o.mtime.reinterpret_as_uint())
+  let fn_len = gzip_fname_len(o.filename)
+  if fn_len > 0 {
     c[3] = b'\x08' // FNAME flag
-    let fn_bytes = o.filename
-    for i in 0..<fn_bytes.length() {
-      c[i + 10] = fn_bytes[i].to_int().to_byte()
+    for i in 0..<fn_len {
+      c[i + 10] = o.filename[i].to_int().to_byte()
     }
-    c[fn_bytes.length() + 10] = b'\x00' // null terminator
+    c[fn_len + 10] = b'\x00' // null terminator
   }
 }
 
@@ -99,7 +108,8 @@ fn gzl(d : FixedArray[Byte], footer : Int32) -> Int32 raise FzipError {
 ///|
 /// Calculate GZIP header length
 fn gzhl(o : GzipOptions) -> Int32 {
-  10 + (if o.filename.length() > 0 { o.filename.length() + 1 } else { 0 })
+  let fn_len = gzip_fname_len(o.filename)
+  10 + (if fn_len > 0 { fn_len + 1 } else { 0 })
 }
 
 ///|
@@ -225,8 +235,8 @@ pub fn gzip_sync(
     crc_state=Some(c),
   )
   gzh(d, opts)
-  wbytes(d, len - 8, c.digest().reinterpret_as_int())
-  wbytes(d, len - 4, l)
+  w4(d, len - 8, c.digest())
+  w4(d, len - 4, l.reinterpret_as_uint())
   trim_buf(d, len)
 }
 
