@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file.
 - **Tighter RLE & periodic DEFLATE output buffers**: Avoid preallocating an unused output buffer before the RLE/periodic fast paths in `dflt()`, and size `dflt_rle_block` / `dflt_periodic_block` buffers to their compressed upper bound for inputs over 4 KiB (~98.4% peak output allocation reduction). Native `--release` benchmarks: 1 MiB RLE **559.05 µs -> 374.25 µs (1.49x faster)**, 4 MiB RLE **2.23 ms -> 1.48 ms (1.51x faster)**.
 - **4x-unrolled `is_periodic()` & bit-shift bit writers**: Unroll `is_periodic()` 4x for faster periodic-input detection (4 MiB periodic DEFLATE **2.79 ms -> 1.97 ms, 1.42x faster**), and replace signed `/ 8` divisions with `>> 3` bit shifts in `shft()`, `wbits()`, and `wbits16()`.
 - **ASCII fast path in `str_to_u8()`**: Optimistically allocate exact length for pure-ASCII strings and skip the trailing `trim_buf()` copy (64 KiB ASCII **59.49 µs -> 43.04 µs, 1.38x faster**).
-- **Inline ZIP CRC-32 & single-chunk zero-copy streams**: Pass `crc_state` directly into `inflt()` during `unzip_sync(..., verify_checksum=true)` to compute CRC-32 inline per block, and return single-chunk stream buffers directly in `concat_chunks` / `concat_chunks_checked` without copying unless the input chunk also serves as the output buffer.
+- **Inline ZIP CRC-32 & single-chunk zero-copy streams**: Pass `crc_state` directly into `inflt()` during `unzip_sync(..., verify_checksum=true)` to compute CRC-32 inline per block, and return single-chunk stream buffers directly in `concat_chunks` / `concat_chunks_checked` without copying (while detaching aliased input/`out` buffers across both synchronous and streaming decoders).
 
 ### Fixed
 

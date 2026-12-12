@@ -277,6 +277,7 @@ pub fn gunzip_sync(
   if final_isize > opts.max_output_size {
     raise fzip_err(InvalidZipData, msg="gzip ISIZE exceeds max_output_size")
   }
+  let data = detach_aliased_input(data, opts.out)
   match
     try_gunzip_single_member(data, data_start, final_footer, final_isize, opts) {
     Some(result) => return result

@@ -157,6 +157,7 @@ pub fn unzlib_sync(
   if end < st {
     raise fzip_err(InvalidHeader, msg="invalid zlib data")
   }
+  let data = detach_aliased_input(data, opts.out)
   let adler_st : AdlerState? = if opts.verify_checksum {
     Some(AdlerState::new())
   } else {
