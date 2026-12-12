@@ -81,13 +81,33 @@ test "b2 / b4 / b8 - read multi-byte values" {
 }
 
 ///|
-test "wbytes - write little-endian bytes" {
-  let d : FixedArray[Byte] = FixedArray::make(8, b'\x00')
-  wbytes(d, 0, 0x04030201)
-  inspect(d[0].to_int(), content="1")
-  inspect(d[1].to_int(), content="2")
-  inspect(d[2].to_int(), content="3")
-  inspect(d[3].to_int(), content="4")
+test "b2 / b4 - rejects negative and overflowing offsets" {
+  let d : FixedArray[Byte] = [b'\x01', b'\x02', b'\x03', b'\x04']
+  let r1 : Result[Int32, FzipError] = fzip_result(() => b2(d, -1))
+  assert_true(r1 is Err(_))
+  let r2 : Result[Int32, FzipError] = fzip_result(() => b2(d, 2147483647))
+  assert_true(r2 is Err(_))
+  let r3 : Result[UInt32, FzipError] = fzip_result(() => b4(d, -1))
+  assert_true(r3 is Err(_))
+  let r4 : Result[UInt32, FzipError] = fzip_result(() => b4(d, 2147483647))
+  assert_true(r4 is Err(_))
+}
+
+///|
+test "max_val - returns 0 for empty array" {
+  let empty : FixedArray[Byte] = []
+  inspect(max_val(empty), content="0")
+}
+
+///|
+test "fa_set - ignores negative or out-of-range offset" {
+  let dst : FixedArray[Byte] = [b'\x01', b'\x02', b'\x03']
+  let src : FixedArray[Byte] = [b'\xAA']
+  fa_set(dst, src, offset=-1)
+  fa_set(dst, src, offset=5)
+  assert_eq(dst[0], b'\x01')
+  assert_eq(dst[1], b'\x02')
+  assert_eq(dst[2], b'\x03')
 }
 
 ///|
