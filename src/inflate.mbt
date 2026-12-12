@@ -173,8 +173,14 @@ fn inflt(
           break
         }
         if resize {
+          if l > max_output_size - bt {
+            raise fzip_err(
+              InvalidZipData,
+              msg="uncompressed size exceeds max_output_size",
+            )
+          }
           buf = ensure_buf(buf, bt + l, max_output_size)
-        } else if bt + l > fixed_limit {
+        } else if l > fixed_limit - bt {
           raise fzip_err(InvalidZipData, msg="output buffer too small")
         }
         dat.blit_to(buf, len=l, src_offset=s, dst_offset=bt)
@@ -458,25 +464,30 @@ fn inflt(
           break_outer = true
           break
         }
-        let end = bt + add
         if resize {
-          if end > buf.length() {
-            if end > max_output_size || end < 0 {
-              raise fzip_err(
-                InvalidZipData,
-                msg="uncompressed size exceeds max_output_size",
-              )
-            }
+          if add > max_output_size - bt {
+            raise fzip_err(
+              InvalidZipData,
+              msg="uncompressed size exceeds max_output_size",
+            )
+          }
+          if bt + add > buf.length() {
             let growth_target = if grow > max_output_size - bt {
               max_output_size
             } else {
               bt + grow
             }
-            buf = ensure_buf(buf, growth_target, max_output_size)
+            let target = if bt + add > growth_target {
+              bt + add
+            } else {
+              growth_target
+            }
+            buf = ensure_buf(buf, target, max_output_size)
           }
-        } else if end > fixed_limit {
+        } else if add > fixed_limit - bt {
           raise fzip_err(InvalidZipData, msg="output buffer too small")
         }
+        let end = bt + add
         // dictionary reference: fill from the preset dictionary when the
         // back-reference distance reaches into the dictionary region. Stops at
         // `min(dt_val, end)` so the writer never overruns the requested length.
@@ -609,6 +620,9 @@ pub fn inflate_sync(
   data : FixedArray[Byte],
   opts~ : InflateOptions = InflateOptions::default(),
 ) -> FixedArray[Byte] raise FzipError {
+  if data.length() == 0 {
+    raise fzip_err(UnexpectedEOF, msg="empty DEFLATE stream")
+  }
   let (buf, len) = inflt(
     data,
     InflateState::new(2),

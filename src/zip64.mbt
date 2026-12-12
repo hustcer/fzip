@@ -116,18 +116,24 @@ fn read_zip64_entry_extra(
   classic_uncompressed~ : UInt32,
   classic_local_offset~ : UInt32,
 ) -> ZipEntrySizes raise FzipError {
+  if extra_len < 0 || extra_offset < 0 {
+    raise fzip_err(InvalidZipData, msg="invalid extra field range")
+  }
   if extra_len > max_extra_field_length {
     raise fzip_err(ExtraFieldTooLong, msg="extra field length exceeds maximum")
+  }
+  if extra_offset > data.length() - extra_len {
+    raise fzip_err(InvalidZipData, msg="extra field exceeds archive bounds")
   }
   let need_uncomp = classic_uncompressed == zip_uint32_max
   let need_comp = classic_compressed == zip_uint32_max
   let need_local = classic_local_offset == zip_uint32_max
   let end = extra_offset + extra_len
   let mut p = extra_offset
-  while p + 4 <= end {
+  while p <= end - 4 {
     let header_id = b2(data, p)
     let field_len = b2(data, p + 2)
-    if p + 4 + field_len > end {
+    if field_len > end - p - 4 {
       raise fzip_err(InvalidZipData, msg="extra field truncated")
     }
     if header_id == zip64_extra_field_id {

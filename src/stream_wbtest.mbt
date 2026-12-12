@@ -132,3 +132,17 @@ test "decompression streams enforce max_input_size before merging chunks" {
   // Buffer must be cleared even after size-limit failure
   assert_eq(stream.chunks.length(), 0)
 }
+
+///|
+test "concat_chunks and concat_chunks_checked single-chunk zero-copy fast path" {
+  let single : FixedArray[Byte] = [b'\x01', b'\x02', b'\x03', b'\x04']
+  let merged = concat_chunks([single])
+  assert_true(physical_equal(merged, single))
+  let checked = concat_chunks_checked([single], 4)
+  assert_true(physical_equal(checked, single))
+  let oversized = fzip_result(() => concat_chunks_checked([single], 3))
+  guard oversized is Err(FzipError(code=InvalidZipData, message~)) else {
+    fail("expected InvalidZipData when single chunk exceeds max_input_size")
+  }
+  assert_true(message.contains("max_input_size"))
+}

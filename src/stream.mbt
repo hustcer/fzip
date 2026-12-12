@@ -60,6 +60,9 @@ pub fn DeflateStream::push(
 
 ///|
 fn concat_chunks(chunks : Array[FixedArray[Byte]]) -> FixedArray[Byte] {
+  if chunks.length() == 1 {
+    return chunks[0]
+  }
   let mut total = 0L
   let max_i = max_int_val().to_int64()
   for i in 0..<chunks.length() {
@@ -87,6 +90,13 @@ fn concat_chunks_checked(
 ) -> FixedArray[Byte] raise FzipError {
   if max_input_size < 0 {
     raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
+  }
+  if chunks.length() == 1 {
+    let single = chunks[0]
+    if single.length() > max_input_size {
+      raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
+    }
+    return single
   }
   let limit = max_input_size.to_int64()
   let mut total = 0L
