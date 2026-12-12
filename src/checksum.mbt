@@ -332,13 +332,13 @@ fn CRC32State::new() -> CRC32State {
 }
 
 ///|
-/// Feed data into the CRC-32 state (Slice-by-8)
+/// Feed data into the CRC-32 state (Slice-by-16)
 fn CRC32State::push(self : CRC32State, data : FixedArray[Byte]) -> Unit {
   self.c = crc32_update_range(self.c, data, 0, data.length())
 }
 
 ///|
-/// Feed partial data into the CRC-32 state (Slice-by-8)
+/// Feed partial data into the CRC-32 state (Slice-by-16)
 fn CRC32State::push_range(
   self : CRC32State,
   data : FixedArray[Byte],
@@ -355,17 +355,20 @@ fn CRC32State::digest(self : CRC32State) -> UInt32 {
 }
 
 ///|
-/// Compute the Adler-32 checksum of `data`.
-///
-/// The returned `UInt` uses fzip's little-endian footer representation, so it
-/// matches the value read from Zlib streams by fzip's byte readers.
-pub fn adler32(data : FixedArray[Byte]) -> UInt32 {
-  let mut a : UInt32 = 1U
-  let mut b : UInt32 = 0U
-  let l = data.length()
-  let mut i = 0
-  while i < l {
-    let e = if i + 2655 < l { i + 2655 } else { l }
+/// Update an internal Adler-32 `(a, b)` state over a byte range in `FixedArray[Byte]`.
+fn adler32_update_range(
+  a : UInt32,
+  b : UInt32,
+  data : FixedArray[Byte],
+  offset : Int32,
+  len : Int32,
+) -> (UInt32, UInt32) {
+  let mut n = a
+  let mut m = b
+  let end = offset + len
+  let mut i = offset
+  while i < end {
+    let e = if i + 2655 < end { i + 2655 } else { end }
     while i + 7 < e {
       let b0 = data[i].to_uint()
       let b1 = data[i + 1].to_uint()
@@ -375,35 +378,51 @@ pub fn adler32(data : FixedArray[Byte]) -> UInt32 {
       let b5 = data[i + 5].to_uint()
       let b6 = data[i + 6].to_uint()
       let b7 = data[i + 7].to_uint()
-      a = a + b0
-      b = b + a
-      a = a + b1
-      b = b + a
-      a = a + b2
-      b = b + a
-      a = a + b3
-      b = b + a
-      a = a + b4
-      b = b + a
-      a = a + b5
-      b = b + a
-      a = a + b6
-      b = b + a
-      a = a + b7
-      b = b + a
+      n = n + b0
+      m = m + n
+      n = n + b1
+      m = m + n
+      n = n + b2
+      m = m + n
+      n = n + b3
+      m = m + n
+      n = n + b4
+      m = m + n
+      n = n + b5
+      m = m + n
+      n = n + b6
+      m = m + n
+      n = n + b7
+      m = m + n
       i += 8
     }
     while i < e {
-      a = a + data[i].to_uint()
-      b = b + a
+      n = n + data[i].to_uint()
+      m = m + n
       i += 1
     }
-    a = (a & 65535U) + 15U * (a >> 16)
-    b = (b & 65535U) + 15U * (b >> 16)
+    n = (n & 65535U) + 15U * (n >> 16)
+    m = (m & 65535U) + 15U * (m >> 16)
   }
-  a = a % 65521U
-  b = b % 65521U
+  (n, m)
+}
+
+///|
+/// Finalize an internal Adler-32 `(a, b)` state into fzip's little-endian footer representation.
+fn adler32_finalize(a : UInt32, b : UInt32) -> UInt32 {
+  let a = a % 65521U
+  let b = b % 65521U
   ((a & 0xFFU) << 24) | ((a & 0xFF00U) << 8) | ((b & 0xFFU) << 8) | (b >> 8)
+}
+
+///|
+/// Compute the Adler-32 checksum of `data`.
+///
+/// The returned `UInt` uses fzip's little-endian footer representation, so it
+/// matches the value read from Zlib streams by fzip's byte readers.
+pub fn adler32(data : FixedArray[Byte]) -> UInt32 {
+  let (a, b) = adler32_update_range(1U, 0U, data, 0, data.length())
+  adler32_finalize(a, b)
 }
 
 ///|
@@ -454,9 +473,7 @@ pub fn adler32_bytes(data : BytesView) -> UInt32 {
     a = (a & 65535U) + 15U * (a >> 16)
     b = (b & 65535U) + 15U * (b >> 16)
   }
-  a = a % 65521U
-  b = b % 65521U
-  ((a & 0xFFU) << 24) | ((a & 0xFF00U) << 8) | ((b & 0xFFU) << 8) | (b >> 8)
+  adler32_finalize(a, b)
 }
 
 ///|
@@ -474,49 +491,9 @@ fn AdlerState::new() -> AdlerState {
 ///|
 /// Feed data into the Adler-32 state
 fn AdlerState::push(self : AdlerState, data : FixedArray[Byte]) -> Unit {
-  let mut n = self.a
-  let mut m = self.b
-  let l = data.length()
-  let mut i = 0
-  while i < l {
-    let e = if i + 2655 < l { i + 2655 } else { l }
-    while i + 7 < e {
-      let b0 = data[i].to_uint()
-      let b1 = data[i + 1].to_uint()
-      let b2 = data[i + 2].to_uint()
-      let b3 = data[i + 3].to_uint()
-      let b4 = data[i + 4].to_uint()
-      let b5 = data[i + 5].to_uint()
-      let b6 = data[i + 6].to_uint()
-      let b7 = data[i + 7].to_uint()
-      n = n + b0
-      m = m + n
-      n = n + b1
-      m = m + n
-      n = n + b2
-      m = m + n
-      n = n + b3
-      m = m + n
-      n = n + b4
-      m = m + n
-      n = n + b5
-      m = m + n
-      n = n + b6
-      m = m + n
-      n = n + b7
-      m = m + n
-      i += 8
-    }
-    while i < e {
-      n = n + data[i].to_uint()
-      m = m + n
-      i += 1
-    }
-    n = (n & 65535U) + 15U * (n >> 16)
-    m = (m & 65535U) + 15U * (m >> 16)
-  }
-  self.a = n
-  self.b = m
+  let (a, b) = adler32_update_range(self.a, self.b, data, 0, data.length())
+  self.a = a
+  self.b = b
 }
 
 ///|
@@ -527,55 +504,13 @@ fn AdlerState::push_range(
   offset : Int32,
   len : Int32,
 ) -> Unit {
-  let mut n = self.a
-  let mut m = self.b
-  let end = offset + len
-  let mut i = offset
-  while i < end {
-    let e = if i + 2655 < end { i + 2655 } else { end }
-    while i + 7 < e {
-      let b0 = data[i].to_uint()
-      let b1 = data[i + 1].to_uint()
-      let b2 = data[i + 2].to_uint()
-      let b3 = data[i + 3].to_uint()
-      let b4 = data[i + 4].to_uint()
-      let b5 = data[i + 5].to_uint()
-      let b6 = data[i + 6].to_uint()
-      let b7 = data[i + 7].to_uint()
-      n = n + b0
-      m = m + n
-      n = n + b1
-      m = m + n
-      n = n + b2
-      m = m + n
-      n = n + b3
-      m = m + n
-      n = n + b4
-      m = m + n
-      n = n + b5
-      m = m + n
-      n = n + b6
-      m = m + n
-      n = n + b7
-      m = m + n
-      i += 8
-    }
-    while i < e {
-      n = n + data[i].to_uint()
-      m = m + n
-      i += 1
-    }
-    n = (n & 65535U) + 15U * (n >> 16)
-    m = (m & 65535U) + 15U * (m >> 16)
-  }
-  self.a = n
-  self.b = m
+  let (a, b) = adler32_update_range(self.a, self.b, data, offset, len)
+  self.a = a
+  self.b = b
 }
 
 ///|
 /// Get the final Adler-32 value
 fn AdlerState::digest(self : AdlerState) -> UInt32 {
-  let a = self.a % 65521U
-  let b = self.b % 65521U
-  ((a & 0xFFU) << 24) | ((a & 0xFF00U) << 8) | ((b & 0xFFU) << 8) | (b >> 8)
+  adler32_finalize(self.a, self.b)
 }

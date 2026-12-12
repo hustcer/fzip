@@ -47,23 +47,56 @@ pub fn DeflateStream::push(
 ) -> Unit {
   self.chunks.push(chunk)
   if final_ {
-    let data = concat_chunks(self.chunks)
+    let chunks = self.chunks
+    self.chunks = []
+    let data = concat_chunks(chunks)
     let result = deflate_sync(data, opts=self.o)
     match self.ondata {
       Some(h) => call_handler(h, result, true)
       None => ()
     }
-    self.chunks = []
   }
 }
 
 ///|
 fn concat_chunks(chunks : Array[FixedArray[Byte]]) -> FixedArray[Byte] {
-  let mut total = 0
+  let mut total = 0L
+  let max_i = max_int_val().to_int64()
   for i in 0..<chunks.length() {
-    total += chunks[i].length()
+    total += chunks[i].length().to_int64()
+    if total > max_i {
+      abort("fzip.concat_chunks: total chunk size exceeds Int range")
+    }
   }
-  let data = FixedArray::make(total, b'\x00')
+  let data = FixedArray::make(total.to_int(), b'\x00')
+  let mut offset = 0
+  for i in 0..<chunks.length() {
+    let c = chunks[i]
+    c.blit_to(data, len=c.length(), src_offset=0, dst_offset=offset)
+    offset += c.length()
+  }
+  data
+}
+
+///|
+/// Concatenate buffered decompression chunks with overflow and `max_input_size`
+/// enforcement before allocating the merged buffer.
+fn concat_chunks_checked(
+  chunks : Array[FixedArray[Byte]],
+  max_input_size : Int32,
+) -> FixedArray[Byte] raise FzipError {
+  if max_input_size < 0 {
+    raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
+  }
+  let limit = max_input_size.to_int64()
+  let mut total = 0L
+  for i in 0..<chunks.length() {
+    total += chunks[i].length().to_int64()
+    if total > limit {
+      raise fzip_err(InvalidZipData, msg="input exceeds max_input_size")
+    }
+  }
+  let data = FixedArray::make(total.to_int(), b'\x00')
   let mut offset = 0
   for i in 0..<chunks.length() {
     let c = chunks[i]
@@ -106,13 +139,14 @@ pub fn InflateStream::push(
 ) -> Unit raise FzipError {
   self.chunks.push(chunk)
   if final_ {
-    let data = concat_chunks(self.chunks)
+    let chunks = self.chunks
+    self.chunks = []
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = inflate_sync(data, opts=self.opts)
     match self.ondata {
       Some(h) => call_handler(h, result, true)
       None => ()
     }
-    self.chunks = []
   }
 }
 
@@ -145,13 +179,14 @@ pub fn GzipStream::push(
 ) -> Unit {
   self.chunks.push(chunk)
   if final_ {
-    let data = concat_chunks(self.chunks)
+    let chunks = self.chunks
+    self.chunks = []
+    let data = concat_chunks(chunks)
     let result = gzip_sync(data, opts=self.opts)
     match self.ondata {
       Some(h) => call_handler(h, result, true)
       None => ()
     }
-    self.chunks = []
   }
 }
 
@@ -184,13 +219,14 @@ pub fn GunzipStream::push(
 ) -> Unit raise FzipError {
   self.chunks.push(chunk)
   if final_ {
-    let data = concat_chunks(self.chunks)
+    let chunks = self.chunks
+    self.chunks = []
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = gunzip_sync(data, opts=self.opts)
     match self.ondata {
       Some(h) => call_handler(h, result, true)
       None => ()
     }
-    self.chunks = []
   }
 }
 
@@ -223,13 +259,14 @@ pub fn ZlibStream::push(
 ) -> Unit {
   self.chunks.push(chunk)
   if final_ {
-    let data = concat_chunks(self.chunks)
+    let chunks = self.chunks
+    self.chunks = []
+    let data = concat_chunks(chunks)
     let result = zlib_sync(data, opts=self.opts)
     match self.ondata {
       Some(h) => call_handler(h, result, true)
       None => ()
     }
-    self.chunks = []
   }
 }
 
@@ -262,13 +299,14 @@ pub fn UnzlibStream::push(
 ) -> Unit raise FzipError {
   self.chunks.push(chunk)
   if final_ {
-    let data = concat_chunks(self.chunks)
+    let chunks = self.chunks
+    self.chunks = []
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = unzlib_sync(data, opts=self.opts)
     match self.ondata {
       Some(h) => call_handler(h, result, true)
       None => ()
     }
-    self.chunks = []
   }
 }
 
@@ -301,12 +339,13 @@ pub fn DecompressStream::push(
 ) -> Unit raise FzipError {
   self.chunks.push(chunk)
   if final_ {
-    let data = concat_chunks(self.chunks)
+    let chunks = self.chunks
+    self.chunks = []
+    let data = concat_chunks_checked(chunks, self.opts.max_input_size)
     let result = decompress_sync(data, opts=self.opts)
     match self.ondata {
       Some(h) => call_handler(h, result, true)
       None => ()
     }
-    self.chunks = []
   }
 }

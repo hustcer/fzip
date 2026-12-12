@@ -158,9 +158,10 @@ pub fn unzlib_sync(
   } else {
     None
   }
+  let inflate_st = InflateState::new(2)
   let (buf, len) = inflt(
     data,
-    InflateState::new(2),
+    inflate_st,
     opts.out,
     opts.dictionary,
     opts.max_input_size,
@@ -169,6 +170,13 @@ pub fn unzlib_sync(
     dat_end=end,
     adler_state=adler_st,
   )
+  if inflate_st.final_ == 0 || !(inflate_st.lm is None) {
+    raise fzip_err(UnexpectedEOF, msg="truncated zlib DEFLATE data")
+  }
+  let actual_end = shft(inflate_st.pos)
+  if actual_end != end {
+    raise fzip_err(InvalidZipData, msg="trailing data in zlib stream")
+  }
   match adler_st {
     Some(a_s) => {
       let expected_adler = b4(data, end)
