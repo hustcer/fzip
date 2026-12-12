@@ -75,3 +75,60 @@ test "DecompressStream - basic usage" {
   stream.push(compressed, final_=true)
   assert_true(output.length() > 0)
 }
+
+///|
+test "decompression streams clear buffered chunks on error and recover" {
+  let payload = str_to_u8("recovered")
+  // InflateStream
+  let inf = InflateStream::new()
+  let inf_out : Array[FixedArray[Byte]] = []
+  inf.ondata = Some(FlateStreamHandler((d, _) => inf_out.push(d)))
+  let bad_inf = fzip_result(() => inf.push([b'\xFF', b'\xFF'], final_=true))
+  assert_true(bad_inf is Err(_))
+  inf.push(deflate_sync(payload), final_=true)
+  assert_eq(inf_out.length(), 1)
+  assert_eq(str_from_u8(inf_out[0]), "recovered")
+  // GunzipStream
+  let gz = GunzipStream::new()
+  let gz_out : Array[FixedArray[Byte]] = []
+  gz.ondata = Some(FlateStreamHandler((d, _) => gz_out.push(d)))
+  let bad_gz = fzip_result(() => gz.push([b'\x00', b'\x01'], final_=true))
+  assert_true(bad_gz is Err(_))
+  gz.push(gzip_sync(payload), final_=true)
+  assert_eq(gz_out.length(), 1)
+  assert_eq(str_from_u8(gz_out[0]), "recovered")
+  // UnzlibStream
+  let uz = UnzlibStream::new()
+  let uz_out : Array[FixedArray[Byte]] = []
+  uz.ondata = Some(FlateStreamHandler((d, _) => uz_out.push(d)))
+  let bad_uz = fzip_result(() => uz.push([b'\x00', b'\x01'], final_=true))
+  assert_true(bad_uz is Err(_))
+  uz.push(zlib_sync(payload), final_=true)
+  assert_eq(uz_out.length(), 1)
+  assert_eq(str_from_u8(uz_out[0]), "recovered")
+  // DecompressStream
+  let dec = DecompressStream::new()
+  let dec_out : Array[FixedArray[Byte]] = []
+  dec.ondata = Some(FlateStreamHandler((d, _) => dec_out.push(d)))
+  let bad_dec = fzip_result(() => dec.push([b'\xFF'], final_=true))
+  assert_true(bad_dec is Err(_))
+  dec.push(gzip_sync(payload), final_=true)
+  assert_eq(dec_out.length(), 1)
+  assert_eq(str_from_u8(dec_out[0]), "recovered")
+}
+
+///|
+test "decompression streams enforce max_input_size before merging chunks" {
+  let stream = InflateStream::new(opts={
+    ..InflateOptions::default(),
+    max_input_size: 4,
+  })
+  stream.push([b'\x01', b'\x02', b'\x03'], final_=false)
+  let res = fzip_result(() => stream.push([b'\x04', b'\x05'], final_=true))
+  guard res is Err(FzipError(code=InvalidZipData, message~)) else {
+    fail("expected InvalidZipData when merged chunks exceed max_input_size")
+  }
+  assert_true(message.contains("max_input_size"))
+  // Buffer must be cleared even after size-limit failure
+  assert_eq(stream.chunks.length(), 0)
+}

@@ -249,3 +249,37 @@ test "unzlib rejects mismatched dictionary when checksum verification is disable
   assert_eq(code, InvalidChecksum)
   assert_true(message.contains("dictionary"))
 }
+
+///|
+test "unzlib rejects empty DEFLATE payload (header + footer only)" {
+  // Valid 2-byte zlib header + 4-byte Adler-32 of empty data, but 0 DEFLATE bytes
+  let empty_deflate : FixedArray[Byte] = [
+    b'\x78', b'\x9C', b'\x00', b'\x00', b'\x00', b'\x01',
+  ]
+  let res = fzip_result(() => unzlib_sync(empty_deflate))
+  guard res is Err(FzipError(code=UnexpectedEOF, ..)) else {
+    fail("expected UnexpectedEOF for empty DEFLATE payload in zlib stream")
+  }
+}
+
+///|
+test "unzlib rejects trailing garbage bytes before Adler-32 footer" {
+  let valid = zlib_sync(str_to_u8("hello zlib"))
+  // Insert 2 garbage bytes between the DEFLATE stream and the 4-byte Adler-32 footer
+  let deflate_end = valid.length() - 4
+  let with_trailing = FixedArray::make(valid.length() + 2, b'\x00')
+  valid.blit_to(with_trailing, len=deflate_end, src_offset=0, dst_offset=0)
+  with_trailing[deflate_end] = b'\xAA'
+  with_trailing[deflate_end + 1] = b'\xBB'
+  valid.blit_to(
+    with_trailing,
+    len=4,
+    src_offset=deflate_end,
+    dst_offset=deflate_end + 2,
+  )
+  let res = fzip_result(() => unzlib_sync(with_trailing))
+  guard res is Err(FzipError(code=InvalidZipData, message~)) else {
+    fail("expected InvalidZipData for trailing garbage in zlib stream")
+  }
+  assert_true(message.contains("trailing"))
+}
