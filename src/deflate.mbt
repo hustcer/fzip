@@ -437,10 +437,21 @@ fn is_periodic(dat : FixedArray[Byte], len : Int32, period : Int32) -> Bool {
   if period <= 0 || period >= len {
     return false
   }
-  for i in period..<len {
+  let mut i = period
+  while i + 3 < len {
+    if dat[i] != dat[i - period] ||
+      dat[i + 1] != dat[i + 1 - period] ||
+      dat[i + 2] != dat[i + 2 - period] ||
+      dat[i + 3] != dat[i + 3 - period] {
+      return false
+    }
+    i += 4
+  }
+  while i < len {
     if dat[i] != dat[i - period] {
       return false
     }
+    i += 1
   }
   true
 }

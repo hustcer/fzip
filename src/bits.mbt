@@ -1,14 +1,14 @@
 ///|
 /// Get end of byte boundary
 fn shft(p : Int32) -> Int32 {
-  (p + 7) / 8
+  (p + 7) >> 3
 }
 
 ///|
 /// Write bits to data at bit position p
 fn wbits(d : FixedArray[Byte], p : Int32, v : Int32) -> Unit {
   let v = v << (p & 7)
-  let o = p / 8
+  let o = p >> 3
   d[o] = (d[o].to_int() | v).to_byte()
   if o + 1 < d.length() {
     d[o + 1] = (d[o + 1].to_int() | (v >> 8)).to_byte()
@@ -19,7 +19,7 @@ fn wbits(d : FixedArray[Byte], p : Int32, v : Int32) -> Unit {
 /// Write 16+ bits to data at bit position p
 fn wbits16(d : FixedArray[Byte], p : Int32, v : Int32) -> Unit {
   let v = v << (p & 7)
-  let o = p / 8
+  let o = p >> 3
   d[o] = (d[o].to_int() | v).to_byte()
   if o + 1 < d.length() {
     d[o + 1] = (d[o + 1].to_int() | (v >> 8)).to_byte()

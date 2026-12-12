@@ -13,9 +13,26 @@ pub fn str_to_u8(s : String, latin1~ : Bool = false) -> FixedArray[Byte] {
     return ar
   }
   let l = s.length()
-  let mut ar = FixedArray::make(l + (l >> 1) + 8, b'\x00')
-  let mut ai = 0
+  // Optimistic ASCII fast path: allocate exact length `l` and return directly
+  // without over-allocation or `trim_buf` copy when all code units are < 128.
+  let ascii = FixedArray::make(l, b'\x00')
   let mut i = 0
+  while i < l {
+    let c = s[i].to_int()
+    if c >= 128 {
+      break
+    }
+    ascii[i] = c.to_byte()
+    i += 1
+  }
+  if i == l {
+    return ascii
+  }
+  let mut ar = FixedArray::make(i + (l - i) + ((l - i) >> 1) + 8, b'\x00')
+  if i > 0 {
+    ascii.blit_to(ar, len=i, src_offset=0, dst_offset=0)
+  }
+  let mut ai = i
   while i < l {
     if ai + 5 > ar.length() {
       let n = FixedArray::make(ai + 8 + ((l - i) << 1), b'\x00')
