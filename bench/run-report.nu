@@ -26,7 +26,10 @@ def migrate-dependency [work_dir: path, dep: record]: nothing -> path {
   let fetched = (^moon -C $work_dir fetch --no-update $release | complete)
   let unsupported_manifest = ($manifest | path exists) and (
     $fetched.stderr | str contains '`moon.mod.json`'
-  ) and ($fetched.stderr | str contains 'is no longer supported')
+  ) and (
+    ($fetched.stderr | str contains 'is no longer supported') or
+    ($fetched.stderr | str contains 'legacy `moon.mod.json` format')
+  )
   if not $unsupported_manifest {
     $fetched | command-output $'moon fetch ($release)' | ignore
   }
@@ -67,7 +70,7 @@ def prepare-workspace [work_dir: path]: nothing -> path {
   $workspace
 }
 
-def main [] {
+def main [mode: string = 'report', output: string = ''] {
   let target = 'native'
   let work_dir = mktemp --directory
   let destination = 'src/benchmarks'
@@ -78,26 +81,40 @@ def main [] {
   try {
     let workspace = with-env {MOON_WORK: 'off'} { prepare-workspace $work_dir }
     with-env {MOON_WORK: $workspace} {
-      let timings = (
-        ^moon bench $destination --target $target --diagnostic-limit 10
-        | complete
-        | command-output 'moon bench'
-      )
-      $timings | ^$nu.current-exe --stdin bench/parse-bench.nu --target $target | save $bench_json
+      if $mode == 'bench' {
+        ^moon bench $destination --diagnostic-limit 10
+        if $env.LAST_EXIT_CODE != 0 { error make {msg: 'moon bench failed'} }
+      } else {
+        let bench_args = if $mode == 'json' { [] } else { [--target $target] }
+        let timings = (
+          ^moon bench $destination ...$bench_args --diagnostic-limit 10
+          | complete
+          | command-output 'moon bench'
+        )
+        if $mode == 'json' {
+          let args = if ($output | is-not-empty) { [--save $output] } else { [] }
+          $timings | ^$nu.current-exe --stdin bench/parse-bench.nu ...$args
+          if $env.LAST_EXIT_CODE != 0 { error make {msg: 'benchmark parsing failed'} }
+        } else {
+          $timings | ^$nu.current-exe --stdin bench/parse-bench.nu --target $target | save $bench_json
 
-      let size_test = $destination | path join 'size_test.mbt'
-      let sizes = (
-        ^moon test $size_test --target $target -v --diagnostic-limit 10
-        | complete
-        | command-output 'moon test'
-      )
-      $sizes | ^$nu.current-exe --stdin bench/parse-sizes.nu | save $sizes_json
+          let size_test = $destination | path join 'size_test.mbt'
+          let sizes = (
+            ^moon test $size_test --target $target -v --diagnostic-limit 10
+            | complete
+            | command-output 'moon test'
+          )
+          $sizes | ^$nu.current-exe --stdin bench/parse-sizes.nu | save $sizes_json
+        }
+      }
     }
 
-    ^$nu.current-exe src/benchmarks/gen-report.nu $work_dir o> $report
-    ^oxfmt $report $bench_json $sizes_json
-    mv --force $bench_json $sizes_json $report $destination
-    print $'Saved benchmark report to ($destination)/bench.md'
+    if $mode == 'report' {
+      ^$nu.current-exe src/benchmarks/gen-report.nu $work_dir o> $report
+      ^oxfmt $report $bench_json $sizes_json
+      mv --force $bench_json $sizes_json $report $destination
+      print $'Saved benchmark report to ($destination)/bench.md'
+    }
   } finally {
     rm --recursive --force $work_dir
   }

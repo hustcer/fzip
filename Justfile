@@ -39,15 +39,13 @@ b: __setup
 
 # Bench: Run performance benchmarks
 bench:
-    moon bench -p benchmarks
+    nu bench/run-report.nu bench
 
 # Bench JSON: Run performance benchmarks and output JSON format results
 bench-json output='':
     #!/usr/bin/env nu
 
-    let out = '{{ output }}'
-    let args = if ($out | is-not-empty) { [--save $out] } else { [] }
-    ^moon bench -p benchmarks o+e>| nu --stdin bench/parse-bench.nu ...$args
+    nu bench/run-report.nu json '{{ output }}'
 
 # Bench RPT: Run native performance benchmarks and generate a report
 bench-rpt:

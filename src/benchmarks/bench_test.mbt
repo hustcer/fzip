@@ -1,10 +1,10 @@
 ///|
-fn make_zeros(size : Int) -> FixedArray[Byte] {
+fn make_zeros(size : Int32) -> FixedArray[Byte] {
   FixedArray::make(size, b'\x00')
 }
 
 ///|
-fn make_sequential(size : Int) -> FixedArray[Byte] {
+fn make_sequential(size : Int32) -> FixedArray[Byte] {
   let data = FixedArray::make(size, b'\x00')
   for i in 0..<size {
     data[i] = (i % 256).to_byte()
@@ -13,7 +13,7 @@ fn make_sequential(size : Int) -> FixedArray[Byte] {
 }
 
 ///|
-fn make_random(size : Int, seed : Int) -> FixedArray[Byte] {
+fn make_random(size : Int32, seed : Int32) -> FixedArray[Byte] {
   let data = FixedArray::make(size, b'\x00')
   let mut s = seed
   for i in 0..<size {
